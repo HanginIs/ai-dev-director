@@ -374,6 +374,56 @@ class ProviderManager:
                 return False
         return False
 
+    SWITCHED_OFF = "switched off"
+
+    def _mark_switched_off(self, domain: str) -> None:
+        """Antigravity switched off is a choice, not an outage (2026-11-29: every status refresh while it was off
+        was recorded as a failure, 18 of them, so after switching it back on the provider sat in RECOVERING with a
+        10-minute trial cooldown and TRIAD research refused to start). Unavailable while off, but no failure count,
+        no metrics row and no trial cooldown; the status it had before is kept in the reason and restored on."""
+        d = domain.upper()
+        self.status_map[d] = ProviderStatus.UNAVAILABLE
+        self.active_trials.discard(d)
+        self.trial_candidates.discard(d)
+        row = self._health_row(d)
+        reason = row.get("failure_reason") or ""
+        if row.get("status") == ProviderStatus.UNAVAILABLE.value and reason.startswith(self.SWITCHED_OFF):
+            return                                   # already off: keep the status remembered at the first switch-off
+        before = row.get("status") or "UNKNOWN"
+        try:
+            with self._get_conn() as conn:
+                conn.execute("UPDATE provider_health SET status = ?, failure_reason = ?, last_checked = ? WHERE provider = ?",
+                             (ProviderStatus.UNAVAILABLE.value,
+                              f"{self.SWITCHED_OFF} (was {before}; console Antigravity switch or antigravity.enabled: false)",
+                              datetime.utcnow().isoformat(), d))
+                conn.commit()
+        except Exception:
+            pass
+
+    def _restore_after_switch_on(self, domain: str) -> bool:
+        """Switched back on and the CLI answers: return to the status it had before switch-off. True when restored."""
+        d = domain.upper()
+        row = self._health_row(d)
+        reason = row.get("failure_reason") or ""
+        if row.get("status") != ProviderStatus.UNAVAILABLE.value or not reason.startswith(self.SWITCHED_OFF + " (was "):
+            return False
+        before = reason[len(self.SWITCHED_OFF + " (was "):].split(";", 1)[0].strip()
+        try:
+            status = ProviderStatus(before)
+        except ValueError:
+            return False                             # unknown earlier status: treat like any other outage
+        if status == ProviderStatus.UNAVAILABLE:
+            return False
+        self.status_map[d] = status
+        try:
+            with self._get_conn() as conn:
+                conn.execute("UPDATE provider_health SET status = ?, failure_reason = NULL, last_checked = ? WHERE provider = ?",
+                             (status.value, datetime.utcnow().isoformat(), d))
+                conn.commit()
+        except Exception:
+            pass
+        return True
+
     def _probe_and_update(self, domain: str, cli_name: str, cli_bin: Optional[str], force: bool,
                           failure_statuses) -> None:
         """Cheap probe (binary present + --version). Never fabricates HEALTHY: a provider in a
@@ -386,6 +436,9 @@ class ProviderManager:
         if not ver or ver == "UNKNOWN":
             self.set_status(domain, ProviderStatus.TIMEOUT, f"{cli_name} --version timed out or failed")
             self._update_provider_info(domain, cli_name, "UNKNOWN")
+            return
+        if self._restore_after_switch_on(domain):
+            self._update_provider_info(domain, cli_name, ver)
             return
         current = self.status_map.get(domain)
         if current in (None, ProviderStatus.HEALTHY):
@@ -554,8 +607,8 @@ class ProviderManager:
         from core.env_utils import antigravity_enabled
         if antigravity_enabled():
             self._probe_and_update("GOOGLE", "antigravity-cli", resolve_cli("agy"), force, failure_statuses)
-        else:   # opt-in only: see antigravity.enabled in config.yaml
-            self.set_status("GOOGLE", ProviderStatus.UNAVAILABLE, "switched off (console Antigravity switch or antigravity.enabled: false)")
+        else:   # opt-in only: the console Antigravity switch or antigravity.enabled
+            self._mark_switched_off("GOOGLE")
             self._update_provider_info("GOOGLE", "UNKNOWN", "UNKNOWN")
         self._probe_and_update("OPENAI", "codex-cli", resolve_cli("codex"), force, failure_statuses)
 
