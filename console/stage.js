@@ -71,7 +71,7 @@ function openRoleMenu(label){
       for(const x of menu.querySelectorAll('button'))x.disabled=true;
       try{const res=await fetch('/ops/roles',{method:'POST',headers:{'Content-Type':'application/json','X-Solomon-Bridge':roleToken},body:JSON.stringify(next)}),out=await res.json();
         if(!res.ok)throw Error(out.error||'저장 실패');roleSettings=out.roles;notice('역할을 바꿨습니다 · '+ROLE_KO[role]+' = '+AI[p].name+' (다음 작업부터 적용)');}
-      catch(e){notice('역할 변경 실패 · '+e.message);}
+      catch(e){fail('역할을 바꾸지 못했습니다.','서버가 변경을 받아들이지 않았습니다.','잠시 뒤 다시 고르거나 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',e.message);}
       menu.hidden=true;repaint();};
     menu.append(b);}
   const r=label.getBoundingClientRect(),c=$('stage-center').getBoundingClientRect();
@@ -167,8 +167,12 @@ async function decideMission(id,action,extra){
     const res=await fetch('/ops/mission/decide',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body});
     const out=await res.json().catch(()=>({}));
     const msg={applied:'원본에 적용했습니다 · '+(out.files||[]).length+'개 파일',blocked:'적용할 수 없습니다 · '+((out.blocks||[]).join('; ')||'').slice(0,160),discarded:'결과물을 폐기했습니다',resumed:'미션을 이어서 진행합니다 (단계 예산 '+out.max_steps+')',busy:'다른 작업이 진행 중입니다'}[out.status]||(out.status+' '+(out.error||out.reason||''));
-    notice(msg);Trinity.pulse(out.status==='applied'?PULSE.done:out.status==='blocked'?PULSE.warn:PULSE.ok);}
-  catch(e){notice('요청 실패 · '+e.message);}
+    if(out.status==='blocked')fail('결과물을 원본에 적용하지 못했습니다.','충돌하거나 조건이 맞지 않는 파일이 있습니다.','"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.',(out.blocks||[]).join('; '),'warn');
+    else if(['applied','discarded','resumed'].includes(out.status))notice(msg);
+    else if(out.status==='busy')notice(msg,'warn');
+    else fail('요청을 처리하지 못했습니다.','서버가 알 수 없는 응답을 보냈습니다.','작업실 탭에서 미션 상태를 확인해 주세요.',msg);
+    Trinity.pulse(out.status==='applied'?PULSE.done:out.status==='blocked'?PULSE.warn:PULSE.ok);}
+  catch(e){fail('요청을 보내지 못했습니다.','로컬 서버에 연결하지 못했습니다.','잠시 뒤 다시 누르거나 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',e.message);}
   finally{deliveryBusy=false;pollActivity();}
 }
 function paintDelivery(m){
@@ -203,7 +207,7 @@ function paintWork(m){
     const bar=el('div','','role-bar');bar.append(el('i'));row.append(top,nums,bar);rows.append(row);}
   for(const row of rows.children){const role=row.dataset.role,b=u.by_role[role],busy=m.working.find(w=>w.role===role);
     const provs=b?Object.entries(b.providers||{}).sort((x,y)=>y[1]-x[1]):[],main=busy?busy.provider:provs.length?provs[0][0]:m.assign[role];
-    row.style.setProperty('--c',(AI[main]||{}).css||'#8fa0bd');row.classList.toggle('busy',!!busy);
+    row.style.setProperty('--c',(AI[main]||{}).css||'var(--muted)');row.classList.toggle('busy',!!busy);
     row.querySelector('strong').textContent=provs.length?provs.map(([p,n])=>((AI[p]||{name:p}).name)+(provs.length>1?' '+n:'')).join(' · '):(AI[m.assign[role]]||{}).name;
     const n=row.querySelectorAll('.role-nums b');
     countTo(n[0],b?b.calls:0,v=>String(Math.round(v)));n[1].textContent=b?span(b.seconds):'0초';
@@ -217,13 +221,13 @@ function paintFeed(list,items,seen,render){
   if(!items.length)list.append(el('li','아직 기록이 없습니다.'));
 }
 function stateColor(m,state){
-  if(STEP_CLASS[state])return {ok:'#5ef2b0',bad:'#ff6b7a',warn:'#ffc46b'}[STEP_CLASS[state]];
+  if(STEP_CLASS[state])return {ok:'var(--ok)',bad:'var(--bad)',warn:'var(--warn)'}[STEP_CLASS[state]];
   if(state==='BUILDING')return AI[m.assign.BUILDER].css;if(state==='REVIEWING')return AI[m.assign.REVIEWER].css;
   if(state==='VERIFYING')return '#b9ffe2';return AI[m.assign.HEAD].css;
 }
 function paintFeeds(m){
   paintFeed($('event-feed'),m.events,seenFeed.event,(li,e)=>{li.style.setProperty('--dot',e.color||stateColor(m,e.state));li.append(el('b',e.label),el('span',e.sub||''),el('time',e.when||ago(e.at)));});
-  paintFeed($('call-feed'),m.calls,seenFeed.call,(li,c)=>{li.style.setProperty('--dot',c.status&&c.status!=='OK'?'#ff6b7a':(AI[c.provider]||{}).css||'#8fa0bd');
+  paintFeed($('call-feed'),m.calls,seenFeed.call,(li,c)=>{li.style.setProperty('--dot',c.status&&c.status!=='OK'?'var(--bad)':(AI[c.provider]||{}).css||'var(--muted)');
     li.append(el('b',(AI[c.provider]||{name:c.provider}).name),el('span',(c.role||'?')+' · '+span(c.seconds)+(c.tokens?' · '+(c.exact?'':'~')+tok(c.tokens)+' 토큰':'')+(c.status&&c.status!=='OK'?' · '+c.status:'')),el('time',c.when||ago(c.at)));});
 }
 function paintScene(m){
@@ -247,7 +251,8 @@ function stinger(m){
   const s=$('stinger');s.replaceChildren(el('small',m.w?(AI[m.w.provider]||{name:''}).name+' · '+(m.w.role||''):'DIRECTOR'),el('strong',PHASE[m.phase].word));
   s.style.setProperty('--c',actorColor(m));s.classList.remove('show');void s.offsetWidth;s.classList.add('show');
 }
-function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintWork(m);paintFeeds(m);paintScene(m);firstPaint=false;document.body.classList.add('ready');}
+function paint(m){lastModel=m;stinger(m);paintNow(m);paintMission(m);paintWork(m);paintFeeds(m);paintScene(m);firstPaint=false;document.body.classList.add('ready');
+  window.dispatchEvent(new CustomEvent('director:model',{detail:m}));}          // the family status bar reads the same model
 const params=new URLSearchParams(location.search),attract=params.get('attract')==='1';let idleSince=null;
 function isLive(){const a=activity||{};return (a.working_now||[]).length>0||(a.missions||[]).some(m=>m.live);}
 function repaint(){
@@ -273,8 +278,8 @@ function onFrame(f){
 }
 
 // ------------------------------------------------------------------ live polling
-async function pollActivity(){try{activity=await getJSON('/ops/activity');if(activity.error)throw Error(activity.error);$('shell-error').hidden=true;repaint();}
-  catch(e){const s=$('shell-error');s.hidden=false;s.textContent='작업 현황 연결을 확인하고 있습니다 · '+e.message;}}
+async function pollActivity(){try{activity=await getJSON('/ops/activity');if(activity.error)throw Error(activity.error);family().clearError&&family().clearError('connection');repaint();}
+  catch(e){fail('작업 현황을 불러오지 못했습니다.','로컬 서버(8081)가 응답하지 않거나 연결이 끊겼습니다.','잠시 기다리면 자동으로 다시 연결합니다. 계속되면 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',e.message,'error','connection');}}
 async function pollStatus(){try{status=await getJSON('/status');
   const pending=status.pending_result_count||0,need=status.human_required_count||0,badge=$('pending-badge');
   badge.hidden=!pending;badge.textContent=pending>99?'99+':String(pending);
@@ -286,7 +291,7 @@ async function startReplay(){
   if(replay){if(attract)return;return stopReplay();}
   let data;try{data=await getJSON('/ops/replay');}catch(e){data={calls:[]};}
   const calls=(data.calls||[]).filter(c=>ROLES.includes(c.role)&&AI[c.provider]).map(c=>({...c,t0:utc(c.started_at)/1000,dur:Math.max(1,c.seconds||1)}));
-  if(!calls.length){const s=$('shell-error');s.hidden=false;s.textContent='다시 볼 미션 기록이 아직 없습니다.';setTimeout(()=>{s.hidden=true;},3500);return;}
+  if(!calls.length){notice('다시 볼 미션 기록이 아직 없습니다. 미션을 한 번 마치면 다시보기를 쓸 수 있습니다.','warn');return;}
   let v=0,prevEnd=calls[0].t0,real=0;const gaps=[];
   calls.forEach((c,i)=>{const gap=Math.max(0,c.t0-prevEnd),vg=Math.min(gap,40);
     if(vg>6&&i&&calls[i-1].role==='BUILDER')gaps.push([v,v+vg]);                       // Director ran the tests between build and review
@@ -351,12 +356,15 @@ async function send(text){
     const pending=fetch('/chat',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body});
     $('chat-text').value='';grow();setTimeout(pollChat,600);
     const res=await pending,out=await res.json().catch(()=>({}));
-    if(out.status==='busy')notice('HEAD가 이전 요청을 처리하고 있습니다. 잠시 뒤 다시 보내 주세요.');
-    else if(out.status==='error')notice('전송 실패 · '+(out.error||res.status));
-  }catch(e){notice('전송 실패 · '+e.message);}
+    if(out.status==='busy')notice('HEAD가 이전 요청을 처리하고 있습니다. 잠시 뒤 다시 보내 주세요.','warn');
+    else if(out.status==='error')fail('지시를 보내지 못했습니다.','서버가 요청을 거절했습니다.','대화 기록에서 HEAD의 안내를 확인한 뒤 다시 보내 주세요.',out.error||res.status);
+  }catch(e){fail('지시를 보내지 못했습니다.','로컬 서버에 연결하지 못했습니다.','잠시 뒤 다시 보내거나 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',e.message);}
   finally{sending=false;btn.disabled=false;btn.textContent='보내기';pollChat();pollActivity();}
 }
-function notice(text){const s=$('shell-error');s.hidden=false;s.textContent=text;setTimeout(()=>{s.hidden=true;},5000);}
+// HanginIs family feedback: light confirmations are toasts (3.0 s / 4.5 s), failures an inline banner that stays.
+function family(){return window.HanginIs||{};}
+function notice(text,kind){const f=family();if(f.toast)f.toast(text,kind);}
+function fail(what,why,how,detail,kind,key){const f=family();if(f.showError)f.showError({what,why,how,detail,kind,key});}
 function grow(){const t=$('chat-text');t.style.height='48px';t.style.height=Math.min(160,Math.max(48,t.scrollHeight+2))+'px';}
 
 // ------------------------------------------------------------------ views
@@ -371,8 +379,8 @@ function start(){
   Trinity.init($('trinity-canvas'),{onFrame});
   $('tab-stage').onclick=()=>setView('stage');$('tab-workshop').onclick=()=>setView('workshop');$('attention-go').onclick=()=>setView('workshop');
   $('top-project').onclick=async()=>{const b=$('top-project');if(b.disabled||replay)return;b.disabled=true;
-    try{const r=await chooseProjectFolder();if(r)notice(r.ok?'작업 폴더를 바꿨습니다 · '+r.path:'선택할 수 없는 폴더입니다 · '+r.message);}
-    catch(e){notice('폴더 선택 창을 열지 못했습니다 · '+e.message+' (작업실 탭에서 경로를 직접 입력할 수 있습니다)');}
+    try{const r=await chooseProjectFolder();if(r){if(r.ok)notice('작업 폴더를 바꿨습니다 · '+r.path);else fail('이 폴더는 프로젝트로 고를 수 없습니다.',r.message||'허용된 폴더 밖이거나 git 프로젝트가 아닙니다.','config.local.yaml의 허용 폴더 아래에서 다른 폴더를 골라 주세요.',r.path,'warn');}}
+    catch(e){fail('폴더 선택 창을 열지 못했습니다.','앱 셸이나 서버가 폴더 선택 요청에 응답하지 않았습니다.','작업실 탭에서 경로를 직접 입력해 주세요.',e.message);}
     finally{b.disabled=false;pollStatus();pollChat();}};
   for(const label of document.querySelectorAll('.slot-label')){label.title='이 역할을 맡을 AI 바꾸기';label.onclick=e=>{e.stopPropagation();openRoleMenu(label);};}
   document.addEventListener('click',e=>{if(!e.target.closest('#role-menu'))$('role-menu').hidden=true;});
@@ -394,6 +402,8 @@ function start(){
   setInterval(live(pollActivity),3000);setInterval(live(pollStatus),6000);setInterval(live(pollChat),3000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollAll();});
 }
-window.TrinityStage={model:()=>lastModel,replaying:()=>!!replay};
+window.TrinityStage={model:()=>lastModel,replaying:()=>!!replay,pollRoles,live:()=>isLiveNow()||!!(status&&status.research&&status.research.active),windowChosen:()=>!winAuto,
+  // 작업 비우기 (family.js): back to how the stage opens - no replay, closed menus/log, the automatic usage window
+  resetView(){stopReplay();$('chat-log').hidden=true;$('chat-peek').setAttribute('aria-expanded','false');$('role-menu').hidden=true;winAuto=true;repaint();}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();

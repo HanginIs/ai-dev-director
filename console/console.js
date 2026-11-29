@@ -44,8 +44,8 @@ async function refresh(){if(busy||!doc||!doc.getElementById('mission-control'))r
  const order=['PLANNING','ORDER_READY','BUILDING','VERIFYING','REVIEWING','DECIDING','PASS'],at=order.indexOf(state);
  const researchStage=(r.current_stage||'');const mapped=researchStage.includes('BUILD')?'BUILDING':researchStage.includes('VERIFY')?'VERIFYING':researchStage.includes('REVIEW')||researchStage.includes('CRITIQUE')?'REVIEWING':researchStage.includes('INTERPRET')||researchStage.includes('COMPLETE')?'DECIDING':'PLANNING';
  for(const n of doc.querySelectorAll('.mission-stages span')){const i=order.indexOf(n.dataset.stage);n.classList.toggle('current',research?mapped===n.dataset.stage:(state===n.dataset.stage||(state==='ORDER_READY'&&n.dataset.stage==='PLANNING')));n.classList.toggle('paused',!research&&state==='HUMAN_REQUIRED'&&run.last_stage===n.dataset.stage);n.classList.toggle('done',!research&&at>i);}
- document.getElementById('shell-error').hidden=true;offlineVeil(0);
- }catch(e){const error=document.getElementById('shell-error');error.hidden=false;error.textContent='상태 연결을 확인하고 있습니다 · '+e.message;offlineVeil((window.__pollMisses||0)+1);}finally{busy=false;}}
+ window.HanginIs?.clearError('connection');offlineVeil(0);
+ }catch(e){window.HanginIs?.showError({key:'connection',what:'작업실 상태를 불러오지 못했습니다.',why:'로컬 서버(8081)가 응답하지 않거나 연결이 끊겼습니다.',how:'잠시 기다리면 자동으로 다시 연결합니다. 계속되면 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',detail:e.message});offlineVeil((window.__pollMisses||0)+1);}finally{busy=false;}}
 frame.addEventListener('load',setup);if(frame.contentDocument?.readyState==='complete')setup();setInterval(()=>{if(!document.hidden)refresh();},5000);
 
 async function setupRoles(){
@@ -154,13 +154,13 @@ async function chooseProjectFolder(){
 }
 function setupFolderPicker(){
  const old=doc.getElementById('project-change'),form=doc.getElementById('project-form');if(!old||!form)return;
- const button=old.cloneNode(true);old.replaceWith(button);button.textContent='폴더 선택…';
+ const button=old.cloneNode(true);old.replaceWith(button);button.textContent='폴더 열기…';
  const manual=el('button','경로 직접 입력','ghost');manual.type='button';manual.onclick=()=>{form.style.display=form.style.display==='none'?'':'none';if(form.style.display!=='none')doc.getElementById('project-input').focus();};
  button.after(' ',manual);
  const note=doc.getElementById('project-result');
  button.onclick=async()=>{if(button.disabled)return;button.disabled=true;const label=button.textContent;button.textContent='폴더 선택 창 열림…';
   try{const r=await chooseProjectFolder();if(r){form.style.display='';if(note)note.textContent=r.ok?'선택됨 · '+r.path:r.message;if(r.ok){form.style.display='none';doc.getElementById('project-name').textContent=r.path.split(/[\/]/).filter(Boolean).pop();doc.getElementById('project-path').textContent=r.path;}}}
-  catch(e){form.style.display='';if(note)note.textContent='폴더 선택 창을 열지 못했습니다. 경로를 직접 입력해 주세요. ('+e.message+')';}
+  catch(e){form.style.display='';if(note)note.textContent='폴더 선택 창을 열지 못했습니다. 앱 셸이나 서버가 응답하지 않았습니다. 아래에 경로를 직접 입력해 주세요. ('+e.message+')';}
   finally{button.disabled=false;button.textContent=label;refresh();}};
 }
 
@@ -189,7 +189,7 @@ setInterval(async()=>{try{const r=await fetch('/ops/roles',{cache:'no-store'});i
    const r=await fetch('/ops/shutdown',{method:'POST',headers:{'X-Solomon-Bridge':roles.csrf}});const j=await r.json();
    if(!r.ok)throw Error(j.error||'중지 실패');
    window.__stoppedByButton=true;showVeil('AI DEV가 멈췄습니다',j.message);
-  }catch(e){alert('중지 실패 · '+e.message);b.disabled=false;b.textContent='시스템 중지';}
+  }catch(e){window.HanginIs?.showError({what:'AI DEV를 멈추지 못했습니다.',why:'로컬 서버가 중지 요청에 답하지 않았습니다.',how:'잠시 뒤 다시 누르거나 앱 메뉴에서 종료 → 작업 중지 후 종료를 선택해 주세요.',detail:e.message});b.disabled=false;b.textContent='시스템 중지';}
  };
 })();
 
@@ -197,14 +197,14 @@ setInterval(async()=>{try{const r=await fetch('/ops/roles',{cache:'no-store'});i
 (()=>{
  const b=document.getElementById('btn-halt');if(!b)return;
  b.onclick=async()=>{
-  if(!confirm('실행 중인 미션과 TRIAD 연구를 멈출까요?\n진행 중인 AI 호출을 중단하고 기록과 작업본은 보존합니다.'))return;
-  b.disabled=true;const was=b.textContent;b.textContent='정지 중…';
+  if(!confirm('실행 중인 미션과 TRIAD 연구를 취소할까요?\n진행 중인 AI 호출을 중단하고 기록과 작업본은 보존합니다.'))return;
+  b.disabled=true;const was=b.textContent;b.textContent='취소 중…';
   try{
    const roles=await fetch('/ops/roles',{cache:'no-store'}).then(r=>r.json());
    const r=await fetch('/ops/missions/stop',{method:'POST',headers:{'Content-Type':'application/json','X-Solomon-Bridge':roles.csrf},body:JSON.stringify({reason:'console 작업 정지 버튼'})});
    const j=await r.json();if(!r.ok)throw Error(j.error||'정지 실패');
    const stopped=[j.missions.length?'미션 '+j.missions.join(', '):'',j.research_session_id?'TRIAD 연구':''].filter(Boolean);
-   alert(stopped.length?stopped.join(' · ')+' 정지 요청 · AI 프로세스 '+j.killed.length+'개 종료':'실행 중인 미션이나 TRIAD 연구가 없습니다.');
-  }catch(e){alert('정지 실패 · '+e.message);}finally{b.disabled=false;b.textContent=was;}
+   window.HanginIs?.toast(stopped.length?stopped.join(' · ')+' 취소 요청 · AI 프로세스 '+j.killed.length+'개 종료':'실행 중인 미션이나 TRIAD 연구가 없습니다.',stopped.length?'ok':'warn');
+  }catch(e){window.HanginIs?.showError({what:'작업을 취소하지 못했습니다.',why:'로컬 서버가 취소 요청에 답하지 않았습니다.',how:'잠시 뒤 다시 누르거나 작업실 탭에서 미션 상태를 확인해 주세요.',detail:e.message});}finally{b.disabled=false;b.textContent=was;}
  };
 })();

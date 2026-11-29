@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI DEV DIRECTOR · TRINITY</title><link rel="stylesheet" href="/stage.css"><script src="/trinity.js" defer></script><script src="/stage.js" defer></script><script src="/console.js" defer></script></head>
+<html lang="ko" data-surface="stage"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>AI Dev Director</title><link rel="stylesheet" href="/hanginis-tokens.css"><link rel="stylesheet" href="/stage.css"><script src="/family.js" defer></script><script src="/trinity.js" defer></script><script src="/stage.js" defer></script><script src="/console.js" defer></script></head>
 <body class="trinity" data-view="stage" data-phase="IDLE">
 <canvas id="trinity-canvas" aria-hidden="true"></canvas>
 <div id="intro" aria-hidden="true"><span>THREE MINDS</span><strong>ONE CORE</strong></div>
@@ -7,14 +7,14 @@
 <header id="topbar">
   <div class="brand">
     <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-    <div><strong>AI DEV DIRECTOR</strong><span>TRINITY · 세 AI, 하나의 지능</span></div>
+    <div><strong>AI Dev Director</strong><span>TRINITY · 세 AI, 하나의 지능</span></div>
   </div>
   <div class="top-meta">
     <button type="button" id="top-project" class="meta-chip" title="작업할 폴더 바꾸기">프로젝트 · —</button>
     <div id="replay-bar" hidden>
       <span id="replay-text">지난 미션 다시보기</span>
       <div class="replay-track"><i id="replay-fill"></i></div>
-      <button type="button" id="replay-stop">끝내기</button>
+      <button type="button" id="replay-stop">닫기</button>
     </div>
     <span id="top-live" class="live-chip" data-mode="idle"><i aria-hidden="true"></i><b>STANDBY</b></span>
     <span id="top-clock" class="meta-clock">--:--:--</span>
@@ -23,7 +23,8 @@
     <button type="button" id="tab-stage" class="on" aria-pressed="true">스테이지</button>
     <button type="button" id="tab-workshop" aria-pressed="false">작업실<em id="pending-badge" hidden></em></button>
     <button type="button" id="btn-replay" title="지난 미션을 실제 기록으로 다시 보기 (R)">다시보기</button>
-    <button type="button" id="btn-halt" title="실행 중인 미션과 TRIAD 연구를 멈춥니다">작업 정지</button>
+    <button type="button" id="btn-clear" title="입력 중인 지시문과 화면 선택을 처음 상태로 (⇧⌘⌫) · 파일과 기록은 지우지 않습니다" disabled>작업 비우기</button>
+    <button type="button" id="btn-halt" title="실행 중인 미션과 TRIAD 연구를 멈춥니다">작업 취소</button>
     <button type="button" id="btn-shutdown" title="AI DEV 시스템 중지 · 기록과 작업본은 남습니다">시스템 중지</button>
   </nav>
 </header>
@@ -94,8 +95,52 @@
   </form>
 </footer>
 
-<small id="fork-credit">AI Dev Director · HanginIs 수정판 — 원본 DAVZD ai-dev-director v3.1.8 (MIT)</small>
 <div id="attention" hidden><span id="attention-text"></span><button type="button" id="attention-go">작업실에서 확인</button></div>
 <div id="workshop" hidden><iframe id="workspace" title="AI DEV 작업실"></iframe></div>
-<div id="shell-error" role="alert" hidden></div>
+<div id="shell-error" class="hi-alert hi-alert-error" role="alert" hidden></div>
+
+<footer id="statusbar" class="hi-statusbar">
+  <span id="status-dot" class="hi-status-dot" data-state="idle" aria-hidden="true"></span>
+  <span id="status-text" role="status" aria-live="polite">대기 · 세 AI가 지시를 기다립니다</span>
+  <span class="status-right">
+    <span id="status-summary">로컬 CLI · 종량제 API 없음</span>
+    <span id="status-version" class="hi-num">v1.2</span>
+    <button type="button" id="btn-reset-settings" class="status-btn">설정 초기화…</button>
+    <button type="button" id="btn-about" class="status-btn">정보</button>
+  </span>
+</footer>
+<div id="toast" class="hi-toast" role="status" aria-live="polite"></div>
+
+<dialog id="clear-dialog" class="family-dialog" aria-labelledby="clear-title">
+  <h2 id="clear-title">작업을 비울까요?</h2>
+  <p>보내지 않은 지시문이 지워지고, 대화 기록 펼침 · 역할 메뉴 · 다시보기 · 작업량 탭 선택이 처음 상태로 돌아갑니다.</p>
+  <p class="dialog-note">프로젝트 파일, 미션 · 실행 기록, 다시보기 기록, 작업본, 저장된 설정은 지우지 않습니다.</p>
+  <div class="dialog-actions"><button type="button" class="hi-btn" data-close>취소</button><button type="button" class="hi-btn hi-btn-danger" id="clear-confirm">작업 비우기</button></div>
+</dialog>
+
+<dialog id="reset-dialog" class="family-dialog" aria-labelledby="reset-title">
+  <h2 id="reset-title">설정을 기본값으로 되돌릴까요?</h2>
+  <p>아래 항목이 기본값으로 돌아갑니다.</p>
+  <ul id="reset-items" class="reset-items">
+    <li data-key="roles"><b>AI 역할 배정 (HEAD · BUILDER · REVIEWER)</b><span>→ config.yaml 기본 배정</span></li>
+    <li data-key="antigravity"><b>Antigravity 스위치</b><span>→ 설정 파일 값 (기본: 꺼짐)</span></li>
+    <li data-key="workshop-mode"><b>작업실 보기 모드 (일반 / TRIAD)</b><span>→ 일반 (다음에 작업실을 열 때)</span></li>
+    <li data-key="window" data-scope="app"><b>앱 창 크기 · 위치</b><span>→ 화면 가운데 기본 크기</span></li>
+  </ul>
+  <p class="dialog-note">그대로 두는 것: 지금 작업(입력 중인 지시문 · 다시보기), 선택한 프로젝트 폴더, 미션 · 실행 기록과 다시보기 데이터, 작업본, config.yaml · config.local.yaml, 연결 토큰과 각 AI 로그인 정보. 진행 중인 미션은 그대로 이어지고, 역할은 다음 작업부터 적용됩니다.</p>
+  <div class="dialog-actions"><button type="button" class="hi-btn" data-close>취소</button><button type="button" class="hi-btn hi-btn-danger" id="reset-confirm">설정 초기화</button></div>
+</dialog>
+
+<dialog id="about-dialog" class="family-dialog about" aria-labelledby="about-title">
+  <div class="about-head">
+    <span class="brand-mark about-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div><h2 id="about-title">AI Dev Director</h2><p class="about-version"><span class="hi-num">버전 1.2</span> · 로컬 처리</p><p>목표 한 줄을 세 AI가 계획 · 구현 · 검수해 테스트를 거친 코드로 바꾸는 로컬 개발 감독 도구입니다.</p></div>
+  </div>
+  <hr>
+  <p class="about-summary">로그인해 둔 AI 코딩 CLI(Claude Code, Codex, 선택 사항으로 Antigravity)를 HEAD · BUILDER · REVIEWER로 나눠 씁니다. 모든 변경은 격리된 git 작업본에서만 이뤄지고, 프로젝트 원본은 결과를 확인하고 반영할 때만 바뀝니다. 종량제 API는 쓰지 않습니다.</p>
+  <hr>
+  <p class="about-credit"><strong>Created by HanginIs, 2026.</strong><span>Built with Codex, Claude Code and Antigravity, with assistance from ChatGPT and Claude.</span></p>
+  <small id="fork-credit">AI Dev Director · HanginIs 수정판 — 원본 DAVZD ai-dev-director v3.1.8 · v3.2.0 안전 수정 반영 (MIT License)</small>
+  <div class="dialog-actions about-actions"><span class="about-source">github.com/HanginIs/ai-dev-director</span><button type="button" class="hi-btn" data-close>닫기</button></div>
+</dialog>
 </body></html>
