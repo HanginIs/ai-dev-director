@@ -1,0 +1,399 @@
+/*
+ * HanginIs App Family — Shared Web Design Tokens (v1.0)
+ * Direction: "한 가족처럼 비슷하게, 앱마다 개성은 유지"
+ * Theme Policy (2026-11-29 확정): 기본 테마는 다크(:root). 라이트는 사용자가
+ * 명시적으로 선택한 경우(<html data-theme="light">)에만 적용하며,
+ * OS prefers-color-scheme으로 자동 전환하지 않는다.
+ *
+ * 사용법:
+ * 1. 앱 고유 CSS보다 먼저 로드한다.
+ * 2. 앱 개성 색은 :root(다크 기본)와 :root[data-theme="light"](라이트)에서
+ *    --hi-accent* 슬롯만 오버라이드한다.
+ * 3. 표면 성격이 필요하면 <html data-surface="warm | stage | sage">를 지정한다.
+ * 4. 라이트 전환은 <html data-theme="light"> (미지정 또는 data-theme="dark"는 다크).
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ── 1. 중립 표면 · 글자 · 경계선 (Dark 기본) ── */
+  --hi-bg: #111413;
+  --hi-surface: #181d1b;
+  --hi-surface-subtle: #202624;
+  --hi-surface-elevated: #232a27;
+
+  --hi-ink: #e9eeec;
+  --hi-ink-muted: #9aa7a2;
+  --hi-ink-subtle: #72807b;
+
+  --hi-line: #2d3633;
+  --hi-line-strong: #424f4b;
+
+  /* ── 2. 앱 개성 포인트 슬롯 (기본값: 패밀리 틸 다크) ── */
+  --hi-accent: #4dc7bc;
+  --hi-accent-strong: #73d9cf;
+  --hi-accent-soft: #16312e;
+  --hi-accent-ink: #0c1a19;
+  --hi-accent-ring: rgba(77, 199, 188, 0.34);
+  --hi-accent-2: #6cb4f8;
+
+  /* ── 3. 시맨틱 상태색 (전 앱 공통 — 오버라이드 비권장) ── */
+  --hi-status-idle: #72807b;
+  --hi-status-idle-soft: #242a28;
+
+  --hi-status-busy: #f0a74b;
+  --hi-status-warn: #f0a74b;
+  --hi-status-warn-soft: #332512;
+
+  --hi-status-ok: #5bc98c;
+  --hi-status-ok-soft: #142e21;
+
+  --hi-status-error: #f87171;
+  --hi-status-error-soft: #381818;
+
+  --hi-status-info: #6cb4f8;
+  --hi-status-info-soft: #14273a;
+
+  /* ── 4. 간격 · 크기 (4px 스케일) ── */
+  --hi-space-1: 4px;
+  --hi-space-2: 8px;
+  --hi-space-3: 12px;
+  --hi-space-4: 16px;
+  --hi-space-5: 20px;
+  --hi-space-6: 24px;
+  --hi-space-8: 32px;
+
+  --hi-control-h: 34px;
+  --hi-control-h-sm: 28px;
+  --hi-footer-h: 34px;
+
+  /* ── 5. 모서리 반경 ── */
+  --hi-radius-sm: 6px;
+  --hi-radius-md: 8px;
+  --hi-radius-lg: 12px;
+  --hi-radius-xl: 14px;
+  --hi-radius-pill: 999px;
+
+  /* ── 6. 그림자 (Dark 기본) ── */
+  --hi-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --hi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --hi-shadow-lg: 0 22px 52px rgba(0, 0, 0, 0.60);
+
+  /* ── 7. 타이포그래피 ── */
+  --hi-font-sans:
+    "Pretendard", "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+  --hi-font-display: var(--hi-font-sans);
+  --hi-font-mono:
+    "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --hi-text-xs: 11px;
+  --hi-text-sm: 12.5px;
+  --hi-text-base: 14px;
+  --hi-text-lg: 16px;
+  --hi-text-xl: 20px;
+
+  --hi-leading-tight: 1.2;
+  --hi-leading-base: 1.5;
+
+  /* ── 8. 모션 · Z-Index ── */
+  --hi-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --hi-dur-fast: 120ms;
+  --hi-dur-base: 200ms;
+  --hi-z-sticky: 20;
+  --hi-z-modal: 60;
+  --hi-z-toast: 80;
+}
+
+/* ── 다크 명시 지정 (기본과 동일) ── */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* ── 표면 프리셋 (Dark 기본) ── */
+:root[data-surface="warm"] {
+  --hi-bg: #161513;
+  --hi-surface: #1f1d1a;
+  --hi-surface-subtle: #282521;
+  --hi-surface-elevated: #2e2a25;
+  --hi-line: #36322c;
+  --hi-line-strong: #4d473e;
+}
+
+:root[data-surface="sage"] {
+  --hi-bg: #151816;
+  --hi-surface: #1d211f;
+  --hi-surface-subtle: #252b28;
+  --hi-surface-elevated: #2b312e;
+  --hi-line: #333a36;
+  --hi-line-strong: #49534e;
+}
+
+/* ── 무채색 다크 스테이지 (영상/무대 앱 전용 기본) ── */
+:root[data-surface="stage"] {
+  color-scheme: dark;
+  --hi-bg: #101214;
+  --hi-surface: #171a1f;
+  --hi-surface-subtle: #1f232b;
+  --hi-surface-elevated: #252a33;
+  --hi-ink: #f1f2f0;
+  --hi-ink-muted: #9da4b0;
+  --hi-ink-subtle: #6f7785;
+  --hi-line: #2a2f3a;
+  --hi-line-strong: #3d4452;
+}
+
+/* ── 라이트 모드 (사용자가 명시적으로 선택한 경우에만 적용) ── */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --hi-bg: #f4f5f3;
+  --hi-surface: #ffffff;
+  --hi-surface-subtle: #eef1ee;
+  --hi-surface-elevated: #ffffff;
+
+  --hi-ink: #191e1c;
+  --hi-ink-muted: #56615d;
+  --hi-ink-subtle: #74807c;
+
+  --hi-line: #d6dcd8;
+  --hi-line-strong: #b8c3bd;
+
+  --hi-accent: #1b746c;
+  --hi-accent-strong: #135852;
+  --hi-accent-soft: #dff1ef;
+  --hi-accent-ink: #ffffff;
+  --hi-accent-ring: rgba(27, 116, 108, 0.28);
+  --hi-accent-2: #1d5b93;
+
+  --hi-status-idle: #7a8682;
+  --hi-status-idle-soft: #e9ecea;
+
+  --hi-status-busy: #b86214;
+  --hi-status-warn: #a45112;
+  --hi-status-warn-soft: #fef1df;
+
+  --hi-status-ok: #1f6f47;
+  --hi-status-ok-soft: #e2f4ea;
+
+  --hi-status-error: #b42318;
+  --hi-status-error-soft: #fde8e8;
+
+  --hi-status-info: #1d5b93;
+  --hi-status-info-soft: #e3f0fb;
+
+  --hi-shadow-sm: 0 1px 2px rgba(18, 26, 23, 0.06);
+  --hi-shadow-md: 0 8px 24px rgba(18, 26, 23, 0.10);
+  --hi-shadow-lg: 0 18px 44px rgba(18, 26, 23, 0.16);
+}
+
+:root[data-theme="light"][data-surface="warm"] {
+  --hi-bg: #f6f4ef;
+  --hi-surface: #ffffff;
+  --hi-surface-subtle: #f1ede4;
+  --hi-surface-elevated: #ffffff;
+  --hi-line: #dbd7ce;
+  --hi-line-strong: #c0bbb0;
+}
+
+:root[data-theme="light"][data-surface="sage"] {
+  --hi-bg: #eef0ed;
+  --hi-surface: #fbfcfa;
+  --hi-surface-subtle: #e5e9e4;
+  --hi-surface-elevated: #fbfcfa;
+  --hi-line: #d5dad5;
+  --hi-line-strong: #b6bfb8;
+}
+
+/* ── 9. Opt-in 유틸리티 & 최소 공통 패턴 ── */
+.hi-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.hi-mono {
+  font-family: var(--hi-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hi-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hi-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hi-space-2);
+  min-height: var(--hi-control-h);
+  padding: 0 var(--hi-space-3);
+  border: 1px solid var(--hi-line-strong);
+  border-radius: var(--hi-radius-md);
+  background: var(--hi-surface);
+  color: var(--hi-ink);
+  font: inherit;
+  font-size: var(--hi-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--hi-dur-fast) var(--hi-ease),
+    border-color var(--hi-dur-fast) var(--hi-ease),
+    opacity var(--hi-dur-fast) var(--hi-ease);
+}
+
+.hi-btn:hover:not(:disabled) {
+  border-color: var(--hi-accent);
+}
+
+.hi-btn:focus-visible {
+  outline: 3px solid var(--hi-accent-ring);
+  outline-offset: 1px;
+}
+
+.hi-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.hi-btn-primary {
+  border-color: var(--hi-accent-strong);
+  background: var(--hi-accent);
+  color: var(--hi-accent-ink);
+  font-weight: 600;
+}
+
+.hi-btn-primary:hover:not(:disabled) {
+  background: var(--hi-accent-strong);
+}
+
+.hi-btn-danger {
+  border-color: var(--hi-status-error);
+  background: var(--hi-status-error-soft);
+  color: var(--hi-status-error);
+}
+
+.hi-dropzone {
+  border: 1.5px dashed var(--hi-line-strong);
+  border-radius: var(--hi-radius-lg);
+  background: var(--hi-surface-subtle);
+  transition:
+    border-color var(--hi-dur-fast) var(--hi-ease),
+    background-color var(--hi-dur-fast) var(--hi-ease);
+}
+
+.hi-dropzone.is-dragging {
+  border-color: var(--hi-accent);
+  background: var(--hi-accent-soft);
+}
+
+.hi-alert {
+  padding: var(--hi-space-2) var(--hi-space-3);
+  border: 1px solid var(--hi-line);
+  border-radius: var(--hi-radius-md);
+  background: var(--hi-surface-subtle);
+  color: var(--hi-ink);
+  font-size: var(--hi-text-sm);
+  line-height: var(--hi-leading-base);
+}
+
+.hi-alert-warn {
+  border-color: var(--hi-status-warn);
+  background: var(--hi-status-warn-soft);
+  color: var(--hi-status-warn);
+}
+
+.hi-alert-error {
+  border-color: var(--hi-status-error);
+  background: var(--hi-status-error-soft);
+  color: var(--hi-status-error);
+}
+
+.hi-alert-ok {
+  border-color: var(--hi-status-ok);
+  background: var(--hi-status-ok-soft);
+  color: var(--hi-status-ok);
+}
+
+.hi-statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--hi-space-2);
+  height: var(--hi-footer-h);
+  padding: 0 var(--hi-space-3);
+  border-top: 1px solid var(--hi-line);
+  background: var(--hi-surface);
+  color: var(--hi-ink-muted);
+  font-size: var(--hi-text-xs);
+}
+
+.hi-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--hi-radius-pill);
+  flex: none;
+  background: var(--hi-status-idle);
+}
+
+.hi-status-dot[data-state="busy"] {
+  background: var(--hi-status-busy);
+}
+
+.hi-status-dot[data-state="ok"] {
+  background: var(--hi-status-ok);
+}
+
+.hi-status-dot[data-state="error"] {
+  background: var(--hi-status-error);
+}
+
+.hi-toast {
+  position: fixed;
+  right: var(--hi-space-5);
+  bottom: calc(var(--hi-footer-h) + var(--hi-space-3));
+  z-index: var(--hi-z-toast);
+  max-width: 380px;
+  padding: var(--hi-space-2) var(--hi-space-3);
+  border: 1px solid var(--hi-line-strong);
+  border-radius: var(--hi-radius-md);
+  background: var(--hi-surface-elevated);
+  color: var(--hi-ink);
+  box-shadow: var(--hi-shadow-md);
+  font-size: var(--hi-text-sm);
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition:
+    opacity var(--hi-dur-base) var(--hi-ease),
+    transform var(--hi-dur-base) var(--hi-ease);
+}
+
+.hi-toast.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.hi-toast-ok {
+  border-color: var(--hi-status-ok);
+}
+
+.hi-toast-warn {
+  border-color: var(--hi-status-warn);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
