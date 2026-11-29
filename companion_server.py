@@ -28,7 +28,7 @@ _PICK_LOCK = threading.Lock()
 # callers. A program running as the same OS user can still read data/solomon-bridge.token - that is the limit of
 # any local tool - but a process that can only reach the port cannot drive the Director any more.
 SESSION_COOKIE = 'director_session'
-LOCK_PAGE = ('<!doctype html><meta charset="utf-8"><title>AI DEV DIRECTOR</title>'
+LOCK_PAGE = ('<!doctype html><meta charset="utf-8"><title>AI Dev Director</title>'
              '<body style="font:16px/1.7 system-ui,sans-serif;max-width:560px;margin:14vh auto;padding:0 20px;color:#222">'
              '<h1 style="font-size:20px">이 브라우저는 아직 연결되지 않았습니다</h1>'
              '<p>start-companion 을 실행하면 터미널에 연결 주소가 나옵니다. 그 주소로 한 번 접속하면 '
@@ -132,14 +132,25 @@ def project_registry() -> list:
 # Sits at the start of the classic header row, so it never covers the header's own buttons (상태 새로고침 etc.).
 CLASSIC_BACK_TO_STAGE = (
     '<a id="back-to-stage" href="/" title="스테이지 화면으로 돌아가기" style="flex:none;padding:4px 10px;'
-    'border-radius:6px;background:#27476b;color:#d9ebff;font:600 12px -apple-system,BlinkMacSystemFont,sans-serif;'
+    'border-radius:6px;background:var(--hi-status-info-soft);color:var(--hi-ink);font:600 12px var(--hi-font-sans);'
     'text-decoration:none">← 스테이지</a>'
     '<script>if(window.top!==window.self){document.getElementById("back-to-stage").remove();}</script>'
 )
 
+# HanginIs family UI (dark-only stage): the original dashboard (dashboard_server.py, the frozen 8080 copy) keeps its
+# own CSS; only its neutral background/text variables are pointed at the shared --hi-* stage tokens here.
+CLASSIC_FAMILY_TOKENS = (
+    '<link rel="stylesheet" href="/hanginis-tokens.css">'
+    '<style>:root{--bg:var(--hi-bg);--panel:var(--hi-surface);--panel2:var(--hi-surface-subtle);--border:var(--hi-line);'
+    '--text:var(--hi-ink);--muted:var(--hi-ink-muted);--green:var(--hi-status-ok);--amber:var(--hi-status-warn);'
+    '--red:var(--hi-status-error);--blue:var(--hi-status-info)}body{font-family:var(--hi-font-sans)}</style>'
+)
+
 
 def classic_page(html: str) -> str:
-    """The classic dashboard with the back-to-stage link at the head of its header row."""
+    """The classic dashboard with the back-to-stage link at the head of its header row, on the stage tokens."""
+    html = html.replace('<html>', '<html lang="ko" data-surface="stage">', 1)
+    html = html.replace('</head>', CLASSIC_FAMILY_TOKENS + '</head>', 1)
     marker = '<div id="hdr">'
     if marker in html:
         return html.replace(marker, marker + CLASSIC_BACK_TO_STAGE, 1)
@@ -297,6 +308,30 @@ class CompanionHandler(d.DashboardHandler):
                 return self._send_json({'error': str(exc)}, 400)
             except OSError:
                 return self._send_json({'error': '역할 설정을 저장하지 못했습니다.'}, 500)
+        if self.path == '/ops/settings/reset':
+            # 설정 초기화… (HanginIs family UI): saved console preferences only - see core/ui_settings.py for the
+            # allowlist. Missions, records, worktrees, config files and secrets are never touched.
+            if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
+                return self._send_json({'error': 'local authenticated request required'}, 403)
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 256 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                    raise ValueError('Invalid reset request')
+                self.rfile.read(size)
+                from core.ui_settings import reset_settings
+                result = reset_settings(d.load_config)
+                try:      # provider cards show the default HEAD/BUILDER/REVIEWER labels at once (same as a role change)
+                    from core.provider_manager import ProviderManager
+                    roles = result['roles']
+                    ProviderManager().resolve_roles(roles['head'], roles['builder'], roles['reviewer'], strict=True)
+                except Exception as exc:
+                    logging.getLogger('director.companion').warning('role bookkeeping refresh failed: %s', exc)
+                d.invalidate_status_cache()
+                return self._send_json(dict(result, message='설정을 기본값으로 되돌렸습니다'))
+            except ValueError as exc:
+                return self._send_json({'error': str(exc)}, 400)
+            except OSError:
+                return self._send_json({'error': '설정 파일을 지우지 못했습니다.'}, 500)
         if self.path == '/ops/missions/stop':
             # 작업 정지 (2026-11-03): stop running missions + kill their CLI processes; the dashboard stays up.
             if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
