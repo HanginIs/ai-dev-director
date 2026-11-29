@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 import CoreServices
 
-final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation {
     var window: NSWindow!
     var web: WKWebView!
     var status: NSTextField!
@@ -13,9 +13,15 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var closing = false
     var starting = false
     var pickerOpen = false
+    /// 작업 비우기 is enabled only when the console says there is something to clear and no pipeline runs.
+    var clearEnabled = false
+    /// HanginIs family UI, decision 6 option A: this app is dark only (the WebGL stage), whatever the OS appearance.
+    static let stageBackground = NSColor(srgbRed: 0x10 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+    static let frameAutosaveName = "DirectorMainWindow"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         // Refresh the on-disk bundle registration, used by Dock after exit.
         LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
         if let iconURL = Bundle.main.url(forResource: "DirectorIcon", withExtension: "icns"),
@@ -27,30 +33,47 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let appMenu = NSMenu(); appItem.submenu = appMenu
         let about = appMenu.addItem(withTitle: "AI Dev Director 정보", action: #selector(showAbout), keyEquivalent: ""); about.target = self
         appMenu.addItem(NSMenuItem.separator())
+        // No shortcut on purpose: a reset must never be one keystroke away.
+        let reset = appMenu.addItem(withTitle: "설정 초기화…", action: #selector(resetSettings), keyEquivalent: ""); reset.target = self
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "AI Dev Director 종료…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let editItem = NSMenuItem(); menu.addItem(editItem)
         let edit = NSMenu(title: "편집"); editItem.submenu = edit
-        for (title, selector, key) in [("실행 취소", "undo:", "z"), ("잘라내기", "cut:", "x"), ("복사", "copy:", "c"), ("붙여넣기", "paste:", "v"), ("전체 선택", "selectAll:", "a")] {
+        edit.addItem(withTitle: "실행 취소", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "다시 실행", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(NSMenuItem.separator())
+        for (title, selector, key) in [("잘라내기", "cut:", "x"), ("복사", "copy:", "c"), ("붙여넣기", "paste:", "v"), ("전체 선택", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
         }
+        edit.addItem(NSMenuItem.separator())
+        let clear = edit.addItem(withTitle: "작업 비우기", action: #selector(clearWorkspace), keyEquivalent: String(UnicodeScalar(NSBackspaceCharacter)!))
+        clear.keyEquivalentModifierMask = [.command, .shift]; clear.target = self
         let viewItem = NSMenuItem(); menu.addItem(viewItem)
         let view = NSMenu(title: "보기"); viewItem.submenu = view
         let reload = view.addItem(withTitle: "콘솔 다시 연결", action: #selector(reconnect), keyEquivalent: "r"); reload.target = self
-        let folder = view.addItem(withTitle: "프로젝트 폴더 선택…", action: #selector(selectProject), keyEquivalent: "o"); folder.target = self
+        let folder = view.addItem(withTitle: "프로젝트 폴더 열기…", action: #selector(selectProject), keyEquivalent: "o"); folder.target = self
+        let windowItem = NSMenuItem(); menu.addItem(windowItem)
+        let windows = NSMenu(title: "윈도우"); windowItem.submenu = windows
+        windows.addItem(withTitle: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.windowsMenu = windows
         NSApp.mainMenu = menu
         root = URL(fileURLWithPath: Bundle.main.object(forInfoDictionaryKey: "DirectorRoot") as? String ?? "")
         let configData = try? Data(contentsOf: root.appendingPathComponent("companion.json"))
         let config = configData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let port = config?["port"] as? Int ?? 8081
         base = URL(string: "http://127.0.0.1:\(port)")!
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(1320, screen.width - 60), height: min(850, screen.height - 60)), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: DirectorApp.defaultWindowSize()), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "AI Dev Director"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = DirectorApp.stageBackground       // no white flash before the dark console loads
         window.minSize = NSSize(width: 800, height: 560)
-        window.setFrameAutosaveName("DirectorMainWindow")
+        window.setFrameAutosaveName(DirectorApp.frameAutosaveName)
         window.center(); window.delegate = self
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "chooseFolder")
+        // HanginIs family shell (console/family.js): 작업 비우기 availability and the window part of 설정 초기화…
+        configuration.userContentController.add(self, name: "hanginisShell")
         let bridge = """
         (() => {
           const original = window.fetch.bind(window);
@@ -68,6 +91,7 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         configuration.userContentController.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
         web.autoresizingMask = [.width, .height]; web.navigationDelegate = self; web.uiDelegate = self
+        web.underPageBackgroundColor = DirectorApp.stageBackground
         window.contentView!.addSubview(web)
         status = NSTextField(wrappingLabelWithString: "서버에 연결하고 있습니다…")
         status.font = .systemFont(ofSize: 16); status.alignment = .center
@@ -82,8 +106,40 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard let url = url else { return false }
         return url.scheme == base.scheme && url.host == base.host && url.port == base.port
     }
+    static func defaultWindowSize() -> NSSize {
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        return NSSize(width: min(1320, screen.width - 60), height: min(850, screen.height - 60))
+    }
+    /// Runs a call on the console's family shell; `fallback` runs when the console is not loaded.
+    func family(_ call: String, fallback: (() -> Void)? = nil) {
+        guard local(web.url), !starting else { fallback?(); return }
+        web.evaluateJavaScript("!!(window.HanginIsFamily && (window.HanginIsFamily.\(call)(), true))") { result, _ in
+            if (result as? Bool) != true { fallback?() }
+        }
+    }
+    @objc func clearWorkspace() { family("clearWorkspace") }
+    @objc func resetSettings() { family("openResetSettings") }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(clearWorkspace) { return clearEnabled && local(web.url) && !starting }
+        if menuItem.action == #selector(resetSettings) { return local(web.url) && !starting }
+        return true
+    }
+    /// 설정 초기화…: forget the saved window frame and go back to the default size, centred.
+    func resetWindowFrame() {
+        UserDefaults.standard.removeObject(forKey: "NSWindow Frame " + DirectorApp.frameAutosaveName)
+        window.setContentSize(DirectorApp.defaultWindowSize())
+        window.center()
+        window.saveFrame(usingName: DirectorApp.frameAutosaveName)
+    }
     @objc func showAbout() {
+        // The console's 정보 dialog (standard HanginIs About); the native panel when the console is not loaded.
+        family("openAbout") { self.showNativeAbout() }
+    }
+    func showNativeAbout() {
         let credits = """
+        Created by HanginIs, 2026.
+        Built with Codex, Claude Code and Antigravity, with assistance from ChatGPT and Claude.
+
         HanginIs 수정판
         원본: DAVZD ai-dev-director v3.1.8 · v3.2.0 안전 수정 반영 (MIT License)
 
@@ -177,7 +233,14 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, local(message.frameInfo.request.url), let id = message.body as? Int else { return }
+        guard message.frameInfo.isMainFrame, local(message.frameInfo.request.url) else { return }
+        if message.name == "hanginisShell" {
+            guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+            if type == "clearEnabled" { clearEnabled = body["enabled"] as? Bool ?? false }
+            if type == "resetWindow" { resetWindowFrame() }
+            return
+        }
+        guard let id = message.body as? Int else { return }
         chooseFolder { path in
             let encoded = String(data: try! JSONSerialization.data(withJSONObject: [id, path]), encoding: .utf8)!
             self.web.evaluateJavaScript("window.directorFolderResult(...\(encoded))", completionHandler: nil)
@@ -198,7 +261,7 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         chooseFolder { path in
             guard !path.isEmpty else { return }
             let encoded = String(data: try! JSONSerialization.data(withJSONObject: [path]), encoding: .utf8)!
-            self.web.evaluateJavaScript("fetch('/project',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:new URLSearchParams({path:\(encoded)[0]}).toString()}).then(r=>r.json()).then(r=>{if(r.ok)location.reload();else alert(r.message||'프로젝트 선택 실패');})", completionHandler: nil)
+            self.web.evaluateJavaScript("fetch('/project',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:new URLSearchParams({path:\(encoded)[0]}).toString()}).then(r=>r.json()).then(r=>{if(r.ok)location.reload();else if(window.HanginIs)window.HanginIs.showError({kind:'warn',what:'이 폴더는 프로젝트로 고를 수 없습니다.',why:r.message||'허용된 폴더 밖이거나 git 프로젝트가 아닙니다.',how:'config.local.yaml의 허용 폴더 아래에서 다른 폴더를 골라 주세요.'});else alert(r.message||'프로젝트를 고르지 못했습니다. 다른 폴더를 골라 주세요.');})", completionHandler: nil)
         }
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
