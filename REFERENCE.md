@@ -63,7 +63,7 @@ Xcode/Swift 5.9 이상, macOS 13 이상이 필요합니다. 결과는 `dist/AI-D
 - **TRIAD 연구 모드** — 세 AI가 독립 연구 → 상호 비판 → 종합 가설 → NORMAL 파이프라인으로 실험 구현 → 세 갈래
   해석 → 연구 메모리. 설계와 구현은 `docs/V3_TRIAD_RESEARCH_PLAN.md`.
 - **TRINITY 콘솔(8081)** — 세 AI의 역할·호출·토큰·현재 단계를 보여주는 무대형 대시보드, 채팅, 미션 다시보기,
-  역할 교환, **작업 정지 / 시스템 중지** 버튼. `/classic`은 표 중심의 작업실 화면입니다.
+  역할 교환, **작업 취소 / 시스템 중지** 버튼. `/classic`은 표 중심의 작업실 화면입니다.
 
 ## 지키는 것 (Hard rules, enforced in code)
 
@@ -75,7 +75,7 @@ Xcode/Swift 5.9 이상, macOS 13 이상이 필요합니다. 결과는 `dist/AI-D
 | 리뷰어 fail-closed | 리뷰 응답이 없거나 깨지면 PASS가 아니라 FAIL |
 | 돈·자격증명은 사람이 | `core/autopilot.py` 의 정지 조건 — 결제, 실계좌 주문 코드(`OrderSend` 등), 계정 생성, 외부 비가역 행동 |
 | 프로세스 트리 타임아웃 | 멈춘 CLI는 자식까지 함께 종료 (`core/process_runner.py`) |
-| 정지는 정지 | 채팅의 "중단/멈춰/stop", 콘솔의 작업 정지 버튼 → 돌던 CLI 즉시 종료, 미션 STOPPED 고정, 재시작해도 재개 안 됨 |
+| 정지는 정지 | 채팅의 "중단/멈춰/stop", 콘솔의 작업 취소 버튼 → 돌던 CLI 즉시 종료, 미션 STOPPED 고정, 재시작해도 재개 안 됨 |
 
 ## 요구 사항 (Requirements)
 

@@ -45,7 +45,7 @@ python3 -m venv .venv
 
 The app starts the server and shows the console in its window. The build records the absolute path of the repository, so rebuild after moving the repository. The app itself can be copied to the Applications folder.
 
-- **Choose a project:** 보기 (View) → 프로젝트 폴더 선택 (⌘O). The standard macOS folder dialog opens.
+- **Choose a project:** 보기 (View) → 프로젝트 폴더 열기… (⌘O). The standard macOS folder dialog opens.
 - **Quit:** on quit you choose between "백그라운드 계속 실행" (close the window, keep the server and the work running) and "작업 중지 후 종료" (stop the work, then quit).
 - **Lost connection:** 보기 (View) → 콘솔 다시 연결 (⌘R).
 
