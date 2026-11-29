@@ -75,10 +75,10 @@ sessions instead of pay-per-use API keys.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q            # 630개 테스트, CLI 없이 스텁으로 돕니다 (약 25~35분)
+python -m pytest -q            # 638개 테스트, CLI 없이 스텁으로 돕니다 (약 25~35분)
 ```
 
-2026-11-28 기준 625/628 통과, 3개 실패 (v3.2.1에서 낭비 호출 테스트 5개 추가, 윈도우에서 통과). 실패 3개는 알려진 드리프트입니다: 두 개는 "저장소가 아닌 폴더는 거부"를
+2026-11-29 기준 633/636 통과, 3개 실패 (v3.2.2에서 보완 상한 테스트 8개 추가, 윈도우에서 통과). 실패 3개는 알려진 드리프트입니다: 두 개는 "저장소가 아닌 폴더는 거부"를
 기대하는 옛 UI 테스트인데 v3.0부터 빈 폴더도 자동 준비(greenfield)하도록 바뀌었고, 하나는 스냅샷 제외 목록 픽스처
 드리프트입니다. 안전 게이트·정책·미션 테스트는 모두 통과합니다.
 
@@ -112,7 +112,7 @@ python director.py status
 python director.py clean-worktrees -p D:/work/my_project --dry-run
 ```
 
-## 호출 수와 토큰 (Measured cost, v3.2.1)
+## 호출 수와 토큰 (Measured cost, v3.2.2)
 
 "AI끼리 계속 돌려서 토큰이 무섭다"는 말씀을 듣고, 같은 과제(빈 폴더에 가계부 명령줄 도구, 세 단계 미션)를 실제 CLI로
 여러 번 돌려 호출 하나하나가 왜 일어났는지 따져 봤습니다.
@@ -122,6 +122,7 @@ python director.py clean-worktrees -p D:/work/my_project --dry-run
 | 수정 전 | Codex / Antigravity / Claude | 61분 | 37 | 15 | 약 55만 |
 | v3.2.1 | Codex / Antigravity / Claude | 60분 | 25 | 0 | 약 39만 |
 | v3.2.1 | Claude / Antigravity / Claude | 20분 | 10 | 0 | 약 28만 |
+| v3.2.2 | Codex / Antigravity / Claude | 42분 | 22 | 0 | 약 32만 |
 
 과제 하나로 잰 값이라 다른 작업에서는 달라집니다. 읽는 법:
 
@@ -129,6 +130,12 @@ python director.py clean-worktrees -p D:/work/my_project --dry-run
 - **같은 구성에서 시간은 줄지 않았습니다.** Codex가 HEAD일 때는 테스트가 통과하고 검수에 P0/P1이 없어도 보완을 다섯 번 요청했고, 그때마다 구현·검수·판정이 한 번씩 더 돌았습니다. 헛도는 호출은 아니지만 비용입니다.
 - Claude가 HEAD일 때는 세 단계를 모두 한 번에 통과시켜 이 구조의 최소치인 10회(첫 기획 1 + 단계마다 3)로 끝났습니다.
   HEAD를 누구로 세우느냐가 비용을 가장 크게 가릅니다.
+- **v3.2.2는 보완 상한을 넣었습니다 (`autonomy.max_polish_rounds`, 기본 1).** 테스트가 통과하고 검수가 pass이며 P0/P1이 없는
+  단계에서 HEAD가 보완을 요청하면 한 번은 받아 주고, 같은 단계에서 다시 요청하면 그 요청을 기록에 남기고 통과시킵니다.
+  테스트 실패, P0/P1, 안전 관련 사유가 있으면 개입하지 않습니다. `-1`이면 상한 없음.
+- **v3.2.2 행의 42분은 상한의 효과가 아닙니다.** 이 실행에서 Codex는 과제를 다섯 단계로 나눴고 보완을 두 번(서로 다른 단계에서
+  한 번씩) 요청해, 상한이 걸린 적이 없습니다. 같은 과제라도 HEAD의 진행 방식이 실행마다 달라집니다. 상한은 평균을 낮추는
+  장치가 아니라 한 단계에서 보완이 되풀이되는 최악의 경우를 막는 장치이고, 지금은 단위 테스트로만 확인됐습니다.
 
 없앤 낭비:
 
@@ -162,7 +169,7 @@ core/                  orchestrator, mission, autopilot(정책), safety(Scope Gu
 schemas/               ORDER / BuilderResult / ReviewResult / Decision / Provenance (pydantic)
 console/               TRINITY 무대와 작업실 프런트엔드 (의존성 없는 정적 파일)
 scripts/               폴더 선택 도우미, CLI 진단, 실패 run 재시도, 역할 smoke
-tests/                 630 tests (스텁 CLI로 격리, 로컬 설정 파일에 의존하지 않음; 실제 CLI 통합은 -m integration_cli 로 opt-in)
+tests/                 638 tests (스텁 CLI로 격리, 로컬 설정 파일에 의존하지 않음; 실제 CLI 통합은 -m integration_cli 로 opt-in)
 docs/                  설계·마일스톤 기록
 ```
 

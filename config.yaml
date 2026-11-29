@@ -67,6 +67,8 @@ projects: {}
 autonomy:
   enabled: true
   max_repairs: 3
+  max_polish_rounds: 1         # tests green + review passed without P0/P1: HEAD may still send the milestone back this many
+                               # times; after that it passes and HEAD's remaining requests are kept as follow-ups. -1 = no cap
   # HEAD proxy: HEAD decides on the operator's behalf. Only money (payments, paid services, live-account orders),
   # real credentials/accounts and irreversible external actions stop for a human decision.
   head_proxy: true

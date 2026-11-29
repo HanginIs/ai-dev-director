@@ -1252,6 +1252,27 @@ class Orchestrator:
         # spent - the final gate passes it and records the P2 items as follow-ups.
         minor_only = (self._proxy() and decision.decision == 'PASS' and verification is not None
                       and verification.get('passed') and not review_result.p0 and not review_result.p1)
+        # Polish cap (2026-11-29). Measured with a Codex HEAD: tests green and the review passed without P0/P1, yet HEAD
+        # sent the milestone back five times in one mission (three times in one milestone), each a full
+        # build + review + verdict. Above that line HEAD gets autonomy.max_polish_rounds rounds (default 1); after
+        # that the milestone passes and what HEAD still wanted is kept as follow-ups. Below the line (red tests, a
+        # reviewer P0/P1 or a non-pass review) nothing changes: max_repairs applies as before.
+        above_line = (verification is not None and bool(verification.get('passed'))
+                      and review_result.verdict == 'pass' and not review_result.p0 and not review_result.p1)
+        if (self._proxy() and order is not None and decision.decision == 'FAIL' and above_line
+                and not autopilot.is_serious_text(f"{decision.rationale} {' '.join(decision.next_steps or [])}")):
+            cap = autopilot.setting(self.config, 'max_polish_rounds', 1)
+            cap = 1 if cap is None else int(cap)
+            polished = sum(1 for r in (self._load_json(run_id, 'repair_history.json') or []) if r.get('polish'))
+            if cap >= 0 and polished >= cap:
+                self.sm.log_audit(run_id, "ORCHESTRATOR", "POLISH_CAP_REACHED", json.dumps(
+                    {"polish_rounds": polished, "limit": cap, "head_rationale": decision.rationale[:1500],
+                     "head_next_steps": list(decision.next_steps or [])[:20]}, ensure_ascii=False))
+                logger.info("[polish cap] tests green, review passed without P0/P1, %s polish round(s) used (limit %s): "
+                            "milestone passes, HEAD's remaining requests are recorded as follow-ups", polished, cap)
+                decision.decision = 'PASS'
+                decision.rationale = ("[polish cap: passed by the Director after %s polish round(s); tests green, review "
+                                      "passed without P0/P1] HEAD still asked for: %s" % (polished, decision.rationale))
         if (self.config.get('autonomy', {}).get('enabled') and order is not None and not minor_only
                 and decision.decision != 'HUMAN_REQUIRED'
                 and (decision.decision == 'FAIL' or not verification.get('passed')
@@ -1259,7 +1280,8 @@ class Orchestrator:
             rounds = self._load_json(run_id, 'repair_history.json') or []
             if len(rounds) < self.config.get('autonomy', {}).get('max_repairs', 3):
                 feedback = {'round': len(rounds) + 1, 'head': decision.model_dump(),
-                            'review': review_result.model_dump(), 'verification': verification}
+                            'review': review_result.model_dump(), 'verification': verification,
+                            'polish': bool(decision.decision == 'FAIL' and above_line)}
                 rounds.append(feedback)
                 self._save_json(run_id, 'repair_history.json', rounds)
                 repair_order = {'round': len(rounds), 'head': decision.model_dump(),
