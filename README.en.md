@@ -6,6 +6,8 @@ A local development director that runs logged-in AI coding CLIs (Claude Code, Op
 
 This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8, changed to work on macOS, with the safety fixes of upstream v3.2.0 (2026-11-21) taken in. The original is Windows-first. This fork adds a native macOS app and hardens how results are applied, how missions are judged and how repositories are handled.
 
+Current macOS app version: **1.3**
+
 - **Status:** used daily on macOS. After the DB, verification-cache, quota-pause and diagnostic-feedback fixes on 2026-11-23, all 859 default regression cases passed, with one Windows-only skip. Two opt-in real-AI/live-dashboard cases were excluded.
 - **Not verified:** the changes in this fork have not been run on Windows or Linux. The complete TRIAD flow using all three live CLIs is also unverified.
 
@@ -48,6 +50,9 @@ The app starts the server and shows the console in its window. The build records
 - **Choose a project:** 보기 (View) → 프로젝트 폴더 열기… (⌘O). The standard macOS folder dialog opens.
 - **Quit:** on quit you choose between "백그라운드 계속 실행" (close the window, keep the server and the work running) and "작업 중지 후 종료" (stop the work, then quit).
 - **Lost connection:** 보기 (View) → 콘솔 다시 연결 (⌘R).
+- **Screen:** a dark-only stage (the HanginIs family `stage` surface). It opens dark even when macOS is set to light. The 34px status bar at the bottom shows the status, the version, `설정 초기화…` and `정보`.
+- **작업 비우기 (Clear workspace, ⇧⌘⌫, 편집 (Edit) menu or the `작업 비우기` button at the top):** returns the instruction you are typing and the screen selections (expanded chat history, role menu, replay, usage tab, error notice) to their starting state. It asks first only when an unsent instruction is present. It is unavailable while a mission or TRIAD research is running, and it does not delete files, records or worktrees.
+- **설정 초기화… (Reset settings…):** choose it from the app menu or the status bar. It restores only the role assignment, the Antigravity switch, the workshop view mode and the window size and position. Mission records, worktrees, `config*.yaml`, the connection token and each AI's login are kept.
 
 Without the app, start the server and open it in a browser.
 
