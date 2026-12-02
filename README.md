@@ -2,11 +2,13 @@
 
 [한국어](README.md) · [English](README.en.md)
 
-로그인해 둔 AI 코딩 CLI(Claude Code, OpenAI Codex, 선택 사항으로 Google Antigravity)를 HEAD·BUILDER·REVIEWER로 나눠 돌려, 목표 한 줄을 테스트와 독립 리뷰를 거친 코드로 바꾸는 로컬 개발 감독 도구입니다. 종량제 API는 쓰지 않습니다.
+이미 로그인한 Claude Code와 OpenAI Codex CLI로 개발 목표를 계획하고, 변경을 구현·검사한 뒤 독립 리뷰를 받는 로컬 macOS 도구입니다. Google Antigravity는 선택 사항입니다.
 
 이 저장소는 [DAVZD의 ai-dev-director](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8을 macOS에서 쓰도록 고친 포크이며, 원본 v3.2.0의 안전 수정(2026-11-21)을 반영했습니다. 원본은 Windows 우선이고, 이 포크는 macOS 전용 앱을 더하고 결과 반영·미션 판정·저장소 처리를 보강했습니다.
 
-현재 macOS 앱 버전: **1.3**
+현재 macOS 앱 버전: **1.3** · [소스](https://github.com/HanginIs/ai-dev-director/tree/main) · [빌드·실행](#설치와-실행)
+
+각 CLI는 기존 로그인을 사용합니다. 이 포크의 GitHub Releases에는 설치 파일이 없습니다.
 
 - **상태:** macOS에서 매일 사용합니다. 2026-11-23 DB·검증 캐시·한도 일시정지·오류 전달 보완 후 전체 기본 회귀 검사 859개 통과·Windows 전용 1개 건너뜀. 실제 AI·별도 실행 대시보드 선택 검사 2개는 제외했습니다.
 - **미검증:** 이 포크의 변경분은 Windows와 Linux에서 실행해 보지 않았습니다. TRIAD의 세 CLI 실호출 전체 흐름도 아직 검증하지 않았습니다.

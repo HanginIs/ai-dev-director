@@ -2,11 +2,13 @@
 
 [한국어](README.md) · [English](README.en.md)
 
-A local development director that runs logged-in AI coding CLIs (Claude Code, OpenAI Codex, optionally Google Antigravity) as HEAD, BUILDER and REVIEWER, and turns a one-line goal into code that has been tested and independently reviewed. It never uses metered APIs.
+AI Dev Director coordinates signed-in Claude Code and OpenAI Codex CLIs to plan a goal, implement changes, run checks and review the result independently. Google Antigravity is optional.
 
 This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8, changed to work on macOS, with the safety fixes of upstream v3.2.0 (2026-11-21) taken in. The original is Windows-first. This fork adds a native macOS app and hardens how results are applied, how missions are judged and how repositories are handled.
 
-Current macOS app version: **1.3**
+Current macOS app version: **1.3** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
+
+The CLIs use their existing sign-ins. This fork has no GitHub Release installer.
 
 - **Status:** used daily on macOS. After the DB, verification-cache, quota-pause and diagnostic-feedback fixes on 2026-11-23, all 859 default regression cases passed, with one Windows-only skip. Two opt-in real-AI/live-dashboard cases were excluded.
 - **Not verified:** the changes in this fork have not been run on Windows or Linux. The complete TRIAD flow using all three live CLIs is also unverified.
