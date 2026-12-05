@@ -98,7 +98,7 @@ def test_quota_after_builder_work_is_still_a_pause():
 
 def runner_with_quota(tmp_path):
     store = MissionStore(tmp_path / "missions")
-    orch = SimpleNamespace(config={}, sm=mock.Mock(), pm=SimpleNamespace(
+    orch = SimpleNamespace(config={}, sm=mock.Mock(), _load_json=mock.Mock(return_value=None), pm=SimpleNamespace(
         status_map={"ANTHROPIC": ProviderStatus.QUOTA_EXHAUSTED}))
     orch.sm.get_run.side_effect = lambda rid: {"current_state": State.HUMAN_REQUIRED} if rid else None
     notices = []

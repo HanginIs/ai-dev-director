@@ -112,6 +112,9 @@ def mission_env(monkeypatch, tmp_path):
         def __init__(self, config=None):
             self.head = seen["head"]
 
+        def head_chat(self, message, project_context, history):
+            return self.head.chat(message, project_context, history)
+
         def _read_project_context(self, where):
             return {"project_path": where, "existing_files": []}
     monkeypatch.setattr(director, "Orchestrator", Orch)
@@ -263,6 +266,9 @@ def test_unverified_step_that_passed_is_not_reported_as_a_problem(tmp_path, monk
 
     class Orch:
         config, sm, head = {}, Sm(), None
+
+        def _load_json(self, run_id, name):
+            return None
     runner, said = runner_with_log(tmp_path, factory=lambda: Orch())
     mission = mission_of(tmp_path, [{"index": 1, "order": dict(ORDER), "run_id": "RUN-U1", "result": None}])
     monkeypatch.setattr(runner, "_execute", lambda orch, mission, step: None)

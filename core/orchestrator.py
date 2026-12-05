@@ -147,6 +147,34 @@ class Orchestrator:
     def _get_agent_domain(self, agent: Any) -> str:
         return ProviderManager.domain_for_provider(getattr(agent, "provider", ""))
 
+    def head_chat(self, message: str, project_context: Dict[str, Any], history: list) -> Dict[str, Any]:
+        """The first HEAD call of a mission (goal -> ORDER). It used to be the one HEAD call without failover: with the
+        configured HEAD out of quota the mission died with a traceback before it existed (2026-11-28). Under the HEAD
+        proxy another usable provider plays HEAD, and a provider that is down is recorded as down."""
+        tried, last = set(), None
+        for _ in range(3):
+            domain = self._get_agent_domain(self.head)
+            tried.add(domain)
+            try:
+                resp = self.head.chat(message, project_context, history)
+                self._record_provider_success(self.head)
+                return resp
+            except Exception as exc:
+                last = exc
+                err = str(exc)[:800]
+                try:
+                    if self.pm.classify_error(err) in self.PROVIDER_DOWN:
+                        self.pm.parse_cli_error(domain, err)
+                except Exception:
+                    pass
+                alt = autopilot.pick_alternative(self.pm, exclude=set(tried)) if self._proxy() else None
+                if alt is None:
+                    raise
+                logging.getLogger("director").warning("[FAILOVER] CHAT: HEAD %s -> %s (%s)", domain, self._domain_of(alt), err[:200])
+                self.head = self._init_head(alt)
+                self.current_head_name = self._domain_of(alt)
+        raise last
+
     def _record_provider_success(self, agent: Any) -> None:
         """A real CLI call by this agent finished with exit_code 0 -> provider verified (may promote RECOVERING/failed -> HEALTHY)."""
         domain = self._get_agent_domain(agent)
@@ -506,7 +534,7 @@ class Orchestrator:
             builder_result = self.builder.run(order, worktree_path, builder_fn=builder_fn)
         except Exception as e:
             builder_result = BuilderResultSchema(status="FAILED", files_modified=[], commands_run=[],
-                                                 summary="Builder raised an exception", error=f"BUILDER_EXCEPTION: {str(e)[:300]}")
+                                                 summary="Builder raised an exception", error=f"BUILDER_EXCEPTION: {str(e)[:700]}")
         self._save_json(run_id, "builder.json", builder_result)
         cli_evidence = getattr(self.builder, 'last_execution_info', None)
         if cli_evidence and builder_fn is None:
@@ -590,7 +618,7 @@ class Orchestrator:
                 except Exception as e:
                     check_stop()   # the operator killed this CLI: its failure says nothing about the provider
                     builder_result = BuilderResultSchema(status="FAILED", files_modified=[], commands_run=[],
-                                                         summary="Builder raised an exception", error=f"BUILDER_EXCEPTION: {str(e)[:300]}")
+                                                         summary="Builder raised an exception", error=f"BUILDER_EXCEPTION: {str(e)[:700]}")
                 cli_evidence = getattr(self.builder, 'last_execution_info', None)
                 if cli_evidence:
                     self._save_json(run_id, 'builder_cli.json', cli_evidence)
@@ -1049,8 +1077,14 @@ class Orchestrator:
             tried.add(domain)
             if self._provider_ready(self.head, run_id, "DECIDING", logger):
                 try:
-                    decision = self.head.decide(order, builder_result, verification, review_result, cwd=worktree_path)
+                    mission = getattr(self, "mission_context", None)
+                    extra = {"mission": mission} if mission else {}
+                    decision = self.head.decide(order, builder_result, verification, review_result, cwd=worktree_path, **extra)
                     self._record_provider_success(self.head)
+                    if mission:
+                        # the newest verdict of this run owns the file: a correction round overwrites it
+                        self._save_json(run_id, "next_plan.json", {"decision": decision.decision,
+                                                                   "plan": getattr(self.head, "last_next_plan", None)})
                     return decision, None
                 except Exception as e:
                     last_err = str(e)[:800]
@@ -1068,7 +1102,7 @@ class Orchestrator:
                 continue
             if not self._swap_agent("head", run_id, logger, tried, "DECIDING", last_err):
                 break
-        green = bool(verification.get("passed")) and review_result.verdict == "pass" and not review_result.p0 and not review_result.p1
+        green = verification.get("status") == "PASS" and bool(verification.get("passed")) and review_result.verdict == "pass" and not review_result.p0 and not review_result.p1
         decision = DecisionSchema(
             decision="PASS" if green else "FAIL",
             rationale=("HEAD unavailable on every provider (" + str(last_err)[:200] + "); delegated rule applied to hard "
@@ -1256,6 +1290,27 @@ class Orchestrator:
         # spent - the final gate passes it and records the P2 items as follow-ups.
         minor_only = (self._proxy() and decision.decision == 'PASS' and verification is not None
                       and verification.get('passed') and not review_result.p0 and not review_result.p1)
+        # Polish cap (2026-11-29). Measured with a Codex HEAD: tests green and the review passed without P0/P1, yet HEAD
+        # sent the milestone back five times in one mission (three times in one milestone), each a full
+        # build + review + verdict. Above that line HEAD gets autonomy.max_polish_rounds rounds (default 1); after
+        # that the milestone passes and what HEAD still wanted is kept as follow-ups. Below the line (red tests, a
+        # reviewer P0/P1 or a non-pass review) nothing changes: max_repairs applies as before.
+        above_line = (verification is not None and verification.get('status') == 'PASS' and bool(verification.get('passed'))
+                      and review_result.verdict == 'pass' and not review_result.p0 and not review_result.p1)
+        if (self._proxy() and order is not None and decision.decision == 'FAIL' and above_line
+                and not autopilot.is_serious_text(f"{decision.rationale} {' '.join(decision.next_steps or [])}")):
+            cap = autopilot.setting(self.config, 'max_polish_rounds', 1)
+            cap = 1 if cap is None else int(cap)
+            polished = sum(1 for r in (self._load_json(run_id, 'repair_history.json') or []) if r.get('polish'))
+            if cap >= 0 and polished >= cap:
+                self.sm.log_audit(run_id, "ORCHESTRATOR", "POLISH_CAP_REACHED", json.dumps(
+                    {"polish_rounds": polished, "limit": cap, "head_rationale": decision.rationale[:1500],
+                     "head_next_steps": list(decision.next_steps or [])[:20]}, ensure_ascii=False))
+                logger.info("[polish cap] tests green, review passed without P0/P1, %s polish round(s) used (limit %s): "
+                            "milestone passes, HEAD's remaining requests are recorded as follow-ups", polished, cap)
+                decision.decision = 'PASS'
+                decision.rationale = ("[polish cap: passed by the Director after %s polish round(s); tests green, review "
+                                      "passed without P0/P1] HEAD still asked for: %s" % (polished, decision.rationale))
         if (self.config.get('autonomy', {}).get('enabled') and order is not None and not minor_only
                 and decision.decision != 'HUMAN_REQUIRED'
                 and (decision.decision == 'FAIL' or not verification.get('passed')
@@ -1263,7 +1318,8 @@ class Orchestrator:
             rounds = self._load_json(run_id, 'repair_history.json') or []
             if len(rounds) < self.config.get('autonomy', {}).get('max_repairs', 3):
                 feedback = {'round': len(rounds) + 1, 'head': decision.model_dump(),
-                            'review': review_result.model_dump(), 'verification': verification}
+                            'review': review_result.model_dump(), 'verification': verification,
+                            'polish': bool(decision.decision == 'FAIL' and above_line)}
                 rounds.append(feedback)
                 self._save_json(run_id, 'repair_history.json', rounds)
                 repair_order = {'round': len(rounds), 'head': decision.model_dump(),

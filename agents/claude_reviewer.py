@@ -10,7 +10,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-from core.env_utils import resolve_cli, get_sanitized_env
+from core.env_utils import cli_error_excerpt, resolve_cli, get_sanitized_env
 from core.process_runner import ProcessTreeRunner
 from core.verification_feedback import verification_feedback
 from schemas.order import OrderSchema
@@ -199,8 +199,8 @@ class ClaudeReviewer:
             )
 
         if res.exit_code != 0:
-            err_text = res.stderr or res.stdout
-            err_text = claude_cli.old_cli_hint(res.exit_code, err_text) + (err_text or "")
+            err_text = cli_error_excerpt(res.stderr, res.stdout, 800)
+            err_text = claude_cli.old_cli_hint(res.exit_code, res.stderr or res.stdout or "") + err_text
             self.logger.error(f"Claude CLI failed: {err_text}")
             return ReviewResultSchema(
                 verdict="changes_required",

@@ -6,6 +6,8 @@ AI Dev Director coordinates signed-in Claude Code and OpenAI Codex CLIs to plan 
 
 This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8, changed to work on macOS, with the safety fixes of upstream v3.2.0 (2026-11-21) taken in. The original is Windows-first. This fork adds a native macOS app and hardens how results are applied, how missions are judged and how repositories are handled.
 
+This fork also integrates the MIT-licensed v3.2.2 mission call budget and polish limit. A failed or unexecuted verification cannot turn a HEAD failure into a pass through the polish limit. Mission summaries include call counts and estimated tokens. On December 6, 2026, the macOS release build succeeded and the default test suite reported 893 passes, one skip and two optional integration tests deselected.
+
 Current macOS app version: **1.3** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
 
 The CLIs use their existing sign-ins. This fork has no GitHub Release installer.
