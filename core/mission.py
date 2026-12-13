@@ -274,6 +274,21 @@ class MissionRunner:
             return current.get("blocked_reason") or "stopped"
         return None
 
+    def grant_calls(self, mission_id: str, project: str, extra: int) -> int:
+        """Explicit operator-only grant. Never re-enable automatic delivery."""
+        from core import usage
+        with self.store.lock():
+            m = self.store.load(mission_id)
+            if not m or not _same_path(m["project_path"], project) or m["status"] != "INCOMPLETE":
+                raise ValueError("같은 프로젝트에서 중단된 미션만 연장할 수 있습니다.")
+            cap = int(m.get("max_ai_calls") or 0)
+            if cap <= 0 or extra <= 0 or usage.mission_totals(mission_id)["calls"] != cap:
+                raise ValueError("설정된 AI 호출 한도를 소진한 경우에만 추가할 수 있습니다.")
+            m.setdefault("call_grants", []).append(dict(at=_now(), before=cap, after=cap + extra))
+            m.update(max_ai_calls=cap + extra, auto_apply="off")
+            self.store._save_locked(m)
+            return cap + extra
+
     def reopen(self, mission_id: str) -> Optional[Dict[str, Any]]:
         """A BLOCKED/INCOMPLETE mission continues (e.g. after the user approved the blocking run)."""
         mission = self.store.load(mission_id)

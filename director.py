@@ -172,19 +172,27 @@ def _bridge_token() -> str:
 @cli.command()
 @click.option("--project", "-p", required=True, help="Target project root directory")
 @click.option("--goal", "-g", required=True, help="What you want built, in your own words")
+@click.option("--extra-ai-calls", type=click.IntRange(min=1), help="Extend an exhausted mission once. Forces manual delivery.")
 @click.option("--mission-id", help="Continue an existing mission instead of starting one")
 @click.option("--max-steps", type=click.IntRange(min=1), help="Milestone budget for a new mission (default: autonomy.max_steps)")
 @click.option("--replan", help="With --mission-id: send the blocked step back to HEAD planning, with this reason")
 @click.option("--profile", type=click.Choice(["quick", "standard", "deep"]), default=None, help="Budget profile for a new mission")
 @click.option("--no-apply", is_flag=True, help="Keep the result in the worktree instead of applying it to the project")
 def mission(project: str, goal: str, mission_id: Optional[str], max_steps: Optional[int], replan: Optional[str] = None,
-            profile: Optional[str] = None, no_apply: bool = False):
+            profile: Optional[str] = None, no_apply: bool = False, extra_ai_calls: Optional[int] = None):
     """Run a goal-driven mission: HEAD plans milestones and decides on your behalf until the goal is done."""
     from core import autopilot
     from core.chat_manager import ChatManager
     from core.mission import MissionRunner, MissionStore, latest_deliverable
     from core.bootstrap import prepare_project
 
+    if extra_ai_calls:
+        import re
+        if not mission_id or not re.fullmatch(r"MSN-[A-Za-z0-9_-]{1,90}", mission_id):
+            raise click.UsageError("호출을 추가하려면 기존 미션 ID가 필요합니다.")
+        saved = MissionStore().load(mission_id)
+        if not saved or Path(project).resolve() != Path(saved["project_path"]).resolve() or not Path(project).is_dir():
+            raise click.UsageError("기존 미션과 프로젝트가 일치하지 않습니다.")
     config = load_config()
     if max_steps:
         autonomy = config.setdefault("autonomy", {})
@@ -237,6 +245,12 @@ def mission(project: str, goal: str, mission_id: Optional[str], max_steps: Optio
                                    source="cli", auto_apply="off" if no_apply else None)["mission_id"]
         notify(f"미션 시작 {mission_id}")
     else:
+        if extra_ai_calls:
+            try:
+                new_cap = runner.grant_calls(mission_id, project, extra_ai_calls)
+            except ValueError as exc:
+                raise click.UsageError(str(exc)) from exc
+            notify(f"호출 한도 {new_cap}회 · 자동 반영 꺼짐")
         if no_apply:                                    # --no-apply also holds for a mission that is continued
             existing = runner.store.load(mission_id)
             existing["auto_apply"] = "off"

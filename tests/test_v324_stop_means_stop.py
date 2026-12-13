@@ -186,4 +186,4 @@ def test_mission_saves_do_not_share_one_temp_file(tmp_path, monkeypatch):
     for _ in range(3):
         store.save({"mission_id": "MSN-TMP", "status": "RUNNING", "steps": []})
     assert len(set(used)) == 3 and store.load("MSN-TMP")["status"] == "RUNNING"
-    assert [p.name for p in (tmp_path / "missions").iterdir()] == ["MSN-TMP.json"]
+    assert sorted(p.name for p in (tmp_path / "missions").iterdir()) == [".missions.lock", "MSN-TMP.json"]

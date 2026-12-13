@@ -3,7 +3,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from core import autopilot, role_settings
+from core import autopilot, role_settings, usage
+from core.mission import _repeated_unfixable_verification
 from core.bootstrap import configure_runtime, resolve_test_command
 from core.mission import deliverable_run_id, latest_deliverable
 from core.result_manager import ResultManager
@@ -56,10 +57,49 @@ def preflight(project, tag, config):
     return info
 
 
+def recovery(m):
+    steps = m.get("steps") or []
+    pending, passed = [], None
+    for step in steps:
+        res = step.get("result") or {}
+        pending.extend(step.get("limit_retry_worktrees") or [])
+        if res.get("final_state") == "PASS":
+            passed = step.get("index")
+        elif res.get("worktree_path"):
+            pending.append(res["worktree_path"])
+    last = steps[-1] if steps else {}
+    cap = int(m.get("max_ai_calls") or 0)
+    ledger = usage.mission_breakdown(m["mission_id"])
+    reason = str(m.get("blocked_reason") or "")
+    state = m["status"]
+    retry = bool(_repeated_unfixable_verification(steps))
+    if state in ("RUNNING", "DONE"):
+        cause = state
+    elif cap and ledger["started"] >= cap:
+        cause = "budget"
+    elif last.get("limit_paused"):
+        cause = "quota"
+    elif retry:
+        cause = "repeat"
+    elif "ledger" in reason.lower():
+        cause = "ledger"
+    elif reason.startswith("step budget"):
+        cause = "steps"
+    elif (last.get("result") or {}).get("verification_status") == "NOT_RUN":
+        cause = "missing"
+    else:
+        cause = state
+    resume = cause in ("steps", "quota", "STOPPED", "INCOMPLETE") and bool(steps)
+    limit = max(len(steps) + 1, int(m.get("max_steps") or 0))
+    return dict(**ledger, cap=cap, passed=passed, cause=cause, repeated=retry,
+                pending=list(dict.fromkeys(Path(w).name for w in pending if w)),
+                resume_steps=limit if resume else None, auto=m.get("auto_apply") in ("on_pass", "on_done"))
+
+
 def review(m, config):
     rid = deliverable_run_id(m)
     result = dict(id=m["mission_id"], project=Path(m["project_path"]).name,
-                  status=m["status"], run_id=rid, files=[], conflicts=[], excluded=[], blocks=[])
+                  status=m["status"], recovery=recovery(m), run_id=rid, files=[], conflicts=[], excluded=[], blocks=[])
     if not rid or m["status"] == "RUNNING":
         return result
     manager = ResultManager(config=config)
@@ -67,7 +107,7 @@ def review(m, config):
     result.update(blocks=pre["blocks"], conflicts=[c["path"] for c in pre["conflicts"]],
                   excluded=pre.get("deleted", []))
     evidence = manager._load(rid, "verification.json") or {}
-    result["verification"] = evidence.get("status") or "UNKNOWN"
+    result["verification"] = evidence.get("status") or (manager._load(rid, "final_evidence.json") or {}).get("verification") or "UNKNOWN"
     result["tests"] = evidence.get("test_counts")
     result["test_executed"] = (evidence.get("test") or {}).get("executed") is True
     for item in pre["manifest"]:

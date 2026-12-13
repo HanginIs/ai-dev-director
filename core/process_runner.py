@@ -193,7 +193,9 @@ class ProcessTreeRunner:
             except usage.LedgerBlocked:
                 raise
             except Exception as exc:
-                usage.block_call(f"AI usage ledger unavailable ({type(exc).__name__}). 호출을 보류했습니다.")
+                # Preserve best-effort logging outside metered missions.
+                if usage.context().get("max_ai_calls"):
+                    usage.block_call(f"AI usage ledger unavailable ({type(exc).__name__}). 호출을 보류했습니다.")
         try:
             result = cls._run_process(argv, cwd=cwd, env=env, timeout=timeout, no_output_timeout=no_output_timeout,
                                       heartbeat_interval=heartbeat_interval, on_heartbeat=on_heartbeat,

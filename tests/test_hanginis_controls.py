@@ -85,8 +85,12 @@ def test_ledger_write_error_blocks_call(monkeypatch):
     monkeypatch.setattr(ProcessTreeRunner, "_run_process", launch)
     monkeypatch.setattr(ProcessTreeRunner, "_guarded", lambda argv: False)
     monkeypatch.setattr(usage, "call_started", Mock(side_effect=sqlite3.OperationalError("busy")))
-    with pytest.raises(RuntimeError, match="ledger"):
-        ProcessTreeRunner.run(["codex"], stdin_data="demo")
+    token = usage.begin_mission("MSN-METERED", 1)
+    try:
+        with pytest.raises(usage.LedgerBlocked, match="ledger"):
+            ProcessTreeRunner.run(["codex"], stdin_data="demo")
+    finally:
+        usage.end_mission(token)
     launch.assert_not_called()
 
 

@@ -207,6 +207,21 @@ function showPlan(data){
 }
 function showReview(data){
   section(data.project+' · '+data.id);
+  const r=data.recovery;
+  fact('AI 호출',r.started+'회 / '+(r.cap?r.cap+'회':'한도 없음'),!!r.cap&&r.started>=r.cap);
+  for(const [key,v] of Object.entries(r.providers)){
+    const approx=v.exact_tokens<v.tokens?'약 ':'';
+    fact((AI[key]||{}).name||key,v.calls+'회 · 실패 '+v.failed+' · 평균 '+(v.seconds/v.calls).toFixed(1)+'초 · '+approx+tok(v.tokens)+' 토큰'+(v.unknown_calls?' (미집계 '+v.unknown_calls+'회)':''));
+  }
+  fact('마지막 통과',r.passed?r.passed+'단계':'없음');
+  if(r.pending.length)fact('미통과 작업본 기록',r.pending.join(', '),true);
+  const help={budget:'호출 한도 소진 · 자동 증액하지 않습니다. 추가 호출은 CLI에서 별도 승인해야 합니다.',quota:'계정 사용량 제한 · 한도 회복을 확인한 뒤 재개하세요.',repeat:'검증 명령이 두 단계 연속 같은 이유로 실패했습니다. 프로젝트 검증 설정을 먼저 확인하세요.',ledger:'호출 기록을 확인할 수 없어 재개를 보류합니다.',steps:'단계 한도를 모두 사용했습니다.',missing:'실행된 검증 명령이 없습니다. 검증 설정을 먼저 확인하세요.',BLOCKED:'작업실에서 승인 대기 사유를 확인하세요.',FAILED:'작업실에서 실패 기록을 확인하세요.',STOPPED:'사용자 요청으로 정지했습니다.'};
+  if(help[r.cause])hint(help[r.cause]);
+  if(r.repeated&&r.cause!=='repeat')hint(help.repeat);
+  if(r.resume_steps&&!r.repeated){
+    hint('재개 시 단계 한도 '+r.resume_steps+' · 자동 반영 '+(r.auto?'켜짐':'꺼짐')+' · AI 호출 한도 유지');
+    actionButton('이어서 진행',()=>decideMission(data.id,'extend',{max_steps:r.resume_steps}));
+  }
   if(!data.run_id||data.status==='RUNNING'){hint('현재 반영할 수 있는 결과물이 없습니다.');return;}
   const files=data.files;
   const sum=k=>files.reduce((n,x)=>n+x[k],0);
@@ -217,10 +232,11 @@ function showReview(data){
   for(const b of data.blocks)hint('반영 보류 · '+b);
   if(data.conflicts.length)fact('사용자 변경과 충돌',data.conflicts.join(', '),true);
   if(data.excluded.length)fact('삭제 대상에서 제외',data.excluded.join(', '),true);
-  if(!files.length||data.blocks.length)return;
+  if(!files.length)return;
   section('누적 변경 파일');
   for(const f of files)fact((f.kind==='A'?'추가 · ':'수정 · ')+f.path,'+'+f.added+' / −'+f.removed);
   hint('충돌 파일과 삭제 항목은 반영하지 않습니다. 적용 직전에 변경 상태를 다시 검사합니다.');
+  if(data.blocks.length)return;
   const skip=data.conflicts.length>0;
   const text=skip?'충돌 제외 후 반영':'원본에 반영';
   actionButton((data.verification==='NOT_RUN'?'미검증 · ':'')+text,
@@ -228,7 +244,7 @@ function showReview(data){
 }
 async function inspectMission(id){
   const ticket=++inspectionId,dialog=$('insights'),box=$('insights-content');
-  $('insights-title').textContent=id?'반영 전 검토':'실행 전 점검';
+  $('insights-title').textContent=id?'진행 내역과 반영 검토':'실행 전 점검';
   box.replaceChildren(el('p','확인하고 있어요…'));
   dialog.querySelectorAll('.insight-action').forEach(b=>b.remove());
   if(!dialog.open)dialog.showModal();
@@ -248,17 +264,19 @@ function paintDelivery(m){
   let box=$('mission-delivery');
   if(!box){box=el('div','','delivery');box.id='mission-delivery';$('mission-card').append(box);}
   box.replaceChildren();const ms=m.mission;
-  if(!ms||m.mode!=='live'||!ms.deliverable||ms.status==='RUNNING'){return;}
+  if(!ms||m.mode!=='live')return;
+  const row=el('div','','delivery-actions'),apply=el('button','진행 내역');
+  apply.type='button';apply.onclick=()=>inspectMission(ms.id);row.append(apply);
+  if(!ms.deliverable||ms.status==='RUNNING'){box.append(row);return;}
   const state=(ms.applied&&ms.applied.status)||ms.applyState||'pending',[label,cls]=APPLY_KO[state]||[state,''];
   const head=el('div','','delivery-head');head.append(el('span',(ms.source==='solomon'?'솔로몬 지시 · ':'')+'결과물','kicker'),el('span',label,'badge '+cls));box.append(head);
   if(ms.applied&&ms.applied.files)box.append(el('small',ms.applied.files.slice(0,6).join(', ')+(ms.applied.files.length>6?' 외 '+(ms.applied.files.length-6)+'개':''),'ai-sub'));
   if(state==='blocked'&&ms.applied&&ms.applied.blocks)box.append(el('small',ms.applied.blocks.join('; ').slice(0,220),'ai-sub'));
+  box.append(row);
   if(state!=='applied'&&state!=='discarded'){
-    const row=el('div','','delivery-actions');
-    const apply=el('button','반영 전 검토');apply.type='button';apply.onclick=()=>inspectMission(ms.id);
-    const more=el('button','이어서 진행');more.type='button';more.onclick=()=>decideMission(ms.id,'extend');
+    apply.textContent='반영 전 검토';
     const drop=el('button','폐기');drop.type='button';drop.className='ghost';drop.onclick=()=>{if(confirm('이 미션의 작업본을 폐기할까요? 기록은 남습니다.'))decideMission(ms.id,'discard');};
-    row.append(apply,more,drop);box.append(row);
+    row.append(drop);
     if(state==='blocked')box.append(el('small','반영 전 검토에서 충돌 파일과 보류 사유를 확인하세요.','ai-sub'));
   }
 }

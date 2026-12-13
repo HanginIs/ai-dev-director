@@ -310,6 +310,11 @@ def recent_calls(limit: int = 20) -> List[Dict[str, Any]]:
              "source": r["source"]} for r in rows]
 
 
+def mission_breakdown(mission_id: str) -> dict:
+    rows = _rows("mission_id = ?", (mission_id,))
+    return {"started": len(rows), "providers": aggregate(rows)["by_provider"]}
+
+
 def mission_totals(mission_id: str) -> Dict[str, int]:
     """Count all started calls, including failures and outstanding calls, without a replay limit."""
     with _conn() as conn:
