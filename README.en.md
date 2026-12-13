@@ -2,24 +2,19 @@
 
 [한국어](README.md) · [English](README.en.md)
 
-AI Dev Director coordinates signed-in Claude Code and OpenAI Codex CLIs to plan a goal, implement changes, run checks and review the result independently. Google Antigravity is optional.
+**macOS 1.6.1 · build 8** · [Install and run](#install-and-run) · [Read a mission result](#reading-a-mission-result) · [Configuration](#configuration) · [Test results](#tests)
 
-This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8, changed to work on macOS, with the safety fixes of upstream v3.2.0 (2026-11-21) taken in. The original is Windows-first. This fork adds a native macOS app and hardens how results are applied, how missions are judged and how repositories are handled.
+AI Dev Director uses your existing Claude Code and OpenAI Codex CLI sign-ins to plan, implement and independently review changes. It runs configured checks in a separate Git worktree and shows what would change in your project. Google Antigravity is optional and off by default. Build this fork from source. There is no installer ZIP.
 
-This fork also integrates the MIT-licensed v3.2.2 mission call budget and polish limit. A failed or unexecuted verification cannot turn a HEAD failure into a pass through the polish limit. Mission summaries include call counts and estimated tokens. On December 6, 2026, the macOS release build succeeded and the default test suite reported 893 passes, one skip and two optional integration tests deselected.
+### From a goal to reviewed changes
 
-**December 13, 2026 · macOS 1.6** adds preflight, mission history and delivery review. Metered missions reserve each call before launching the provider. Failed and in-flight calls count. A failed reservation blocks the call. The initial conversation before mission creation is outside this limit. The console does not query account balances.
+1. Choose **프로젝트 폴더 열기…** (⌘O), enter a goal and select **사전 점검** to check roles, call limits, the starting worktree and verification tools.
+2. Select **보내기** to start. **진행 내역** shows the last passed milestone and each provider’s calls, failures, average duration and token usage.
+3. Open **반영 전 검토** to review cumulative changes and conflicts. By default, **원본에 반영** applies the changes. Choose **충돌 제외 후 반영** to leave conflicting files untouched.
 
-[Upstream's license notice](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE) specifies PolyForm Noncommercial from v3.3.0 onward. This fork retains the MIT base through v3.2.2. The budget checks were developed independently without importing v3.3.x code.
+**New in 1.6.1** · During startup and reconnection, a dark connection screen covers WebKit’s initial white page while the console renders. If the connection fails, the message stays visible. Choose **보기 → 콘솔 다시 연결** (⌘R) to retry.
 
-Current macOS app version: **1.6.1** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
-
-The CLIs use their existing sign-ins. This fork has no GitHub Release installer.
-
-- **Status:** used daily on macOS. After the DB, verification-cache, quota-pause and diagnostic-feedback fixes on 2026-11-23, all 859 default regression cases passed, with one Windows-only skip. Two opt-in real-AI/live-dashboard cases were excluded.
-- **Not verified:** the changes in this fork have not been run on Windows or Linux. The complete TRIAD flow using all three live CLIs is also unverified.
-
-The console and all mission messages are in Korean.
+**Call limits in 1.6** · Metered missions reserve each call before launching the provider. Failed and in-flight calls count. A failed reservation blocks the call. The initial conversation before mission creation is outside this limit. The console does not query subscription balances. The console and mission messages are in Korean.
 
 ## What it does
 
@@ -30,11 +25,11 @@ goal ─▶ HEAD (writes an ORDER) ─▶ BUILDER (proposes file changes as JSON
        HEAD decision ◀── REVIEWER ◀── verification (build and tests in an isolated worktree)
 ```
 
-- **Roles:** by default HEAD and BUILDER are Codex and REVIEWER is Claude Code, so the reviewer is a different AI from the one that planned and built. With Antigravity off, two CLIs share the three roles; only BUILDER and REVIEWER must differ. When one CLI hits its quota or fails, another takes over.
+- **Roles:** by default HEAD and BUILDER are Codex and REVIEWER is Claude Code, so the reviewer is a different AI from the one that planned and built. With Antigravity off, two CLIs share the three roles; only BUILDER and REVIEWER must differ. Depending on the failure, the mission may try a different CLI or pause.
 - **Missions:** one chat line becomes a mission. HEAD plans one milestone at a time and plans the next one from the test and review results of the last.
 - **TRIAD research:** In Workshop → TRIAD Research, enter a topic, select at least two AIs, and choose **Start research**. The selected CLIs propose and critique independently. Codex synthesizes the hypothesis when selected, otherwise Claude Code does. The session runs in a temporary workspace and ends after synthesis. **Stop work** cancels it.
 - **Isolation:** every change is made in a git worktree under `.director_worktrees/` inside the project. The project itself changes only in the apply step after the mission ends.
-- **Apply:** by default you look at the result and press **반영** (Apply) yourself (`autonomy.auto_apply: "off"`); `on_pass` or `on_done` applies a passed result automatically. The tests are run again in the project after applying, and the change is rolled back if they fail. Nothing is committed.
+- **Apply** · Manual review is the default. The `on_pass` and `on_done` policies allow automatic delivery under specific conditions. Director repeats configured checks after applying and attempts rollback on failure. It creates no Git commit.
 
 ## Requirements
 
@@ -88,18 +83,18 @@ When a mission ends, one message gives the outcome and whether it was applied.
 | Status | Meaning |
 | --- | --- |
 | 미션 완료 (DONE) | HEAD judged the goal met, and at least one milestone passed. |
-| 미션 중단 (INCOMPLETE) | The milestone budget ran out, or HEAD said done but no milestone passed. |
+| 미션 중단 (INCOMPLETE) | The step or call budget ran out, the usage ledger was unavailable, planning failed or no milestone passed. |
 | 미션 실패 (FAILED) | The consecutive-failure limit was reached, or the verification command itself failed twice in a row for the same reason. |
 | 미션 보류 (BLOCKED) | Something a person must decide came up: payment, live-account orders, real credentials, or an irreversible external action. |
 | 정지 (STOPPED) | You stopped it. It does not resume by itself after a restart. |
 
 The last line reports the apply step.
 
-- **"결과물을 프로젝트에 적용했습니다"** (applied): the files were written to the project and the tests passed again there.
+- **결과물을 프로젝트에 적용했습니다** means files were applied. Check the verification record for test execution. A manual apply with no post-copy checks records `NOT_RUN`.
 - **"적용할 변경이 없습니다"** (nothing to apply): the mission only checked and found nothing to fix, or the project already has the same content. This is not an error.
 - **"자동 적용하지 않았습니다 (reason)"** (not applied automatically): applying was held back because of a conflict, verification that did not run, a worktree changed after review, and so on. The worktree is kept, and you can apply or discard it from the console.
 
-When there is a result that passed, the line before it reads **"미션 전체 변경: N개 파일 (새 파일 M개), +A줄 / -B줄"** (total change of the mission: N files, M of them new, A lines added, B removed). It is the sum over all milestones, and a note asks you to check the changes yourself when it exceeds the cap for one milestone. It is reported only and never blocks.
+The mission summary counts changed files and lines added and removed across milestones. Exceeding a single milestone’s limit in this summary is advisory. Set cumulative delivery limits in [Configuration](#configuration).
 
 ## Rules it enforces
 
@@ -267,11 +262,22 @@ docs/                  design records
 
 ## Tests
 
+### macOS verification on December 13, 2026
+
+| Version | Evidence |
+| --- | --- |
+| [1.6.1](https://github.com/HanginIs/ai-dev-director/commit/0902d817a528a6e0bd311c7d92b4b7c6fc81e982) | macOS build and local signature verified. All 43 targeted UI and console checks passed. In three isolated launches, the native cover hid the white WebKit page until the console appeared. A simulated server error kept the message visible. |
+| 1.6 | Default suite recorded 917 passes, one skip and two opt-in exclusions. A temporary database admitted three of twelve simultaneous reservations under a three-call limit. |
+
+Only the targeted checks were rerun for 1.6.1. This verification excluded the live three-CLI TRIAD flow, the separate port 8080 integration and Windows or Linux execution.
+
 ```bash
-./.venv/bin/python -m pytest -q     # about 5 minutes; runs on stubs, without the real CLIs
+./.venv/bin/python -m pytest -q
 ```
 
 Unit tests do not run the real CLIs and do not touch the working database. Integration tests that use the real CLIs run only with `-m integration_cli`.
+
+### Earlier checks
 
 On 2026-11-23, all 11 DB-lifecycle tests passed. Three retry-test failures also
 reproduced with the pre-change DB module; modified test sources were being read
@@ -315,14 +321,16 @@ paid AI calls were made.
 - **"Subscription only" is declared, not measured.** `api_key_used: false` means the Director removed the keys from the environment, not that it saw how the CLI billed.
 - **Other programs of the same user are not stopped.** They can read `data/solomon-bridge.token`; the session and token stop processes that can only reach the port, and other web pages.
 - Even large changes are submitted by the BUILDER as file contents in JSON, so they can hit a CLI's output limit.
-- It is bound by each CLI's subscription quota. When a quota runs out, another CLI takes over.
+- If the mission pauses on a provider quota, resume it manually once the quota resets.
 - When the reviewer and HEAD end up on the same CLI, the run continues with a `REDUCED_INDEPENDENCE` mark.
-- The changed-line cap applies per milestone only. There is no cap on the total change of a mission that spans several milestones; the total is only reported in the final message.
+- To limit cumulative delivery in addition to per-milestone checks, set the project’s `delivery.max_files` and `delivery.max_lines`.
 - The only past decisions HEAD and the reviewer see are the beginning of the change history file. When there is no such file, or a decision is not written there, a plan that reverses an existing rule can still pass, so read the changes yourself before applying a result.
 - A CLI that timed out is avoided within one milestone only. The next milestone starts with the default BUILDER again.
 - Runs that finished before these changes have no review record, so applying them is refused. They have to be reviewed again.
 
 ## Credits and license
+
+This fork started from v3.1.8 and incorporates selected v3.2.0 safety fixes and the v3.2.2 mission call budget and polish limit. [Upstream's license notice](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE) specifies PolyForm Noncommercial from v3.3.0 onward. This fork retains the MIT base through v3.2.2. The budget checks were developed independently without importing v3.3.x code.
 
 The original is [ai-dev-director](https://github.com/digilogd-cmd/ai-dev-director) v3.1.8 by DAVZD. The stop handling, the separate folder for test run records and a few TRIAD fixes reimplement, for this fork's code, defects and approaches from [PR #1](https://github.com/digilogd-cmd/ai-dev-director/pull/1) of the original repository (edge0303). The changes in this fork were made by HanginIs. What to fix was decided by combining separate code reviews from three AIs: Codex (OpenAI), Antigravity (Google) and Claude (Anthropic). The code changes and tests were done with Claude. The app icon is AI-assisted artwork made for this fork (`macos/Assets/AppIcon.png`).
 
