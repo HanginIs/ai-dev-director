@@ -279,6 +279,16 @@ def recent_calls(limit: int = 20) -> List[Dict[str, Any]]:
              "source": r["source"]} for r in rows]
 
 
+def mission_totals(mission_id: str) -> Dict[str, int]:
+    """Count all started calls, including failures and outstanding calls, without a replay limit."""
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(tokens_total), 0) FROM ai_usage WHERE mission_id=?",
+            (mission_id,),
+        ).fetchone()
+    return {"calls": int(row[0]), "tokens": int(row[1])}
+
+
 def mission_calls(mission_id: str, limit: int = 400) -> List[Dict[str, Any]]:
     """Every finished AI call of one mission in time order (the console replays a mission from these)."""
     with _conn() as conn:

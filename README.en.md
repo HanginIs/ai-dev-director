@@ -8,6 +8,10 @@ This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digil
 
 This fork also integrates the MIT-licensed v3.2.2 mission call budget and polish limit. A failed or unexecuted verification cannot turn a HEAD failure into a pass through the polish limit. Mission summaries include call counts and estimated tokens. On December 6, 2026, the macOS release build succeeded and the default test suite reported 893 passes, one skip and two optional integration tests deselected.
 
+**December 13, 2026 · Mission budget checks**. All started calls count, including failed and pending calls, independently of the console replay limit. With a cap configured, the runner checks before a new milestone, a quota retry or another planning decision. Exhaustion or an unreadable ledger preserves the work and prevents automatic application. These checks run at stage boundaries. They do not enforce a per-call cutoff inside a stage or query subscription balances.
+
+[Upstream's license notice](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE) specifies PolyForm Noncommercial from v3.3.0 onward. This fork retains the MIT base through v3.2.2. The budget checks were developed independently without importing v3.3.x code.
+
 Current macOS app version: **1.3** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
 
 The CLIs use their existing sign-ins. This fork has no GitHub Release installer.

@@ -223,3 +223,40 @@ def test_migration_keeps_legacy_rows_without_inventing_quota(isolate_provider_db
         assert db.execute("SELECT status,error_category FROM ai_usage").fetchone()["error_category"] is None
         assert db.execute("SELECT status FROM ai_usage").fetchone()[0] == "ERROR"
     assert MissionRunner._usage_limit_stop(evidence()) is None
+
+
+def test_budget_totals_are_not_limited_by_console_replay():
+    with usage._conn() as db:
+        db.executemany(
+            "INSERT INTO ai_usage(started_at, provider, mission_id, status, tokens_total) "
+            "VALUES ('2026-01-01', 'OPENAI', ?, ?, ?)",
+            [("large", "ERROR", 3)] * 5001 + [("large", "RUNNING", None), ("other", "OK", 50)])
+    assert usage.mission_totals("large") == {"calls": 5002, "tokens": 15003}
+    assert len(usage.mission_calls("large", limit=2)) == 2
+
+
+def test_last_planning_call_prevents_another_milestone(tmp_path):
+    runner, mission, _, _ = runner_with_quota(tmp_path)
+    mission["max_ai_calls"] = 1
+    mission["steps"].append(dict(index=2, run_id=None, result=None))
+    usage.set_context(mission_id=mission["mission_id"], role="HEAD", stage="PLAN")
+    usage.call_started(["codex"], "synthetic plan")
+    runner.factory = mock.Mock(side_effect=AssertionError("unexpected new run"))
+    out = runner._advance(mission)
+    assert out["status"] == "INCOMPLETE"
+    assert "AI call budget used: 1 calls" in out["blocked_reason"]
+    runner._auto_apply.assert_not_called()
+
+
+def test_unreadable_ledger_preserves_paused_run_and_skips_apply(tmp_path):
+    runner, mission, _, notices = runner_with_quota(tmp_path)
+    mission["max_ai_calls"] = 3
+    mission["steps"][0]["limit_paused"] = True
+    with mock.patch.object(usage, "mission_totals", side_effect=OSError("offline")):
+        assert MissionRunner._budget_stop({"max_ai_calls": 0}) is None
+        out = runner._advance(mission)
+    assert out["status"] == "INCOMPLETE"
+    assert out["steps"][0]["run_id"] == "RUN-QUOTA"
+    assert out["steps"][0]["limit_paused"]
+    assert "사용량 집계를 확인할 수 없습니다" in notices[-1]
+    runner._auto_apply.assert_not_called()

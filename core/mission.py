@@ -270,6 +270,12 @@ class MissionRunner:
     def _advance(self, mission: Dict[str, Any]) -> Dict[str, Any]:
         step = mission["steps"][-1]
         total = mission["max_steps"]
+        # Planning can use the last call. Check before creating the next run or
+        # retiring a paused run's evidence, even after a process restart.
+        if not step.get("run_id") or step.get("limit_paused"):
+            reason = self._budget_stop(mission)
+            if reason:
+                return self._finish(mission, "INCOMPLETE", blocked=reason, allow_apply=False)
         orch = self.factory()
         knobs = autopilot.profile_overrides(orch.config, mission.get("profile"))
         if knobs:                                              # the profile's budgets apply to every run of this mission
@@ -346,12 +352,9 @@ class MissionRunner:
             result["treated_as"] = treated
             self.store.save(mission)
 
-        spent = self._spent(mission)
-        cap = int(mission.get("max_ai_calls") or 0)
-        if cap and spent["calls"] >= cap:
-            return self._finish(mission, "INCOMPLETE",
-                                blocked=f"AI call budget used: {spent['calls']} calls (limit {cap}, autonomy.max_ai_calls). "
-                                        "The work so far is kept; continue the mission to spend another budget.")
+        reason = self._budget_stop(mission)
+        if reason:
+            return self._finish(mission, "INCOMPLETE", blocked=reason, allow_apply=False)
         plan = self._inline_plan(orch, mission, step) or self._plan(orch, mission)
         status = str(plan.get("status", "")).upper()
         if status == "DONE":
@@ -460,14 +463,19 @@ class MissionRunner:
 
     # ------------------------------------------------------------------ HEAD planning
     @staticmethod
-    def _spent(mission: Dict[str, Any]) -> Dict[str, int]:
-        """AI calls and tokens this mission has used so far (every call, failed ones included)."""
+    def _budget_stop(mission: Dict[str, Any]) -> Optional[str]:
+        cap = int(mission.get("max_ai_calls") or 0)
+        if not cap:
+            return None
+        from core import usage
         try:
-            from core import usage
-            rows = usage.mission_calls(mission["mission_id"], limit=5000)
-            return {"calls": len(rows), "tokens": sum(int(r.get("tokens") or 0) for r in rows)}
-        except Exception:
-            return {"calls": 0, "tokens": 0}
+            calls = usage.mission_totals(mission["mission_id"])["calls"]
+        except (OSError, ValueError, sqlite3.Error):
+            return "AI call budget unavailable: check the usage ledger before resuming."
+        if calls >= cap:
+            return (f"AI call budget used: {calls} calls (limit {cap}, autonomy.max_ai_calls). "
+                    "The work so far is kept.")
+        return None
 
     def _inline_plan(self, orch, mission: Dict[str, Any], step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """The next move HEAD already gave together with its PASS verdict, when that verdict is what the run ended
@@ -601,7 +609,8 @@ class MissionRunner:
             parts.append((result.get("stop_detail") or "")[:200])
         return ", ".join(parts)
 
-    def _finish(self, mission: Dict[str, Any], status: str, summary: str = "", blocked: Optional[str] = None):
+    def _finish(self, mission: Dict[str, Any], status: str, summary: str = "", blocked: Optional[str] = None,
+                *, allow_apply: bool = True):
         if self._stop_reason(mission["mission_id"]):           # a stopped mission is neither completed nor applied
             return self.store.load(mission["mission_id"])
         passed = sum(1 for s in mission["steps"] if (s.get("result") or {}).get("final_state") == State.PASS)
@@ -629,13 +638,18 @@ class MissionRunner:
         # Measured before applying: afterwards the project and the result are the same and nothing differs.
         size_line = self._change_size_line(mission)
         # Apply first, so the one final message says whether the project now holds the result.
-        applied_line = None if quota_pause else self._auto_apply(mission)
+        applied_line = None if quota_pause or not allow_apply else self._auto_apply(mission)
         if size_line:
             text += "\n" + size_line
         if applied_line:
             text += "\n" + applied_line
-        spent = self._spent(mission)
-        if spent["calls"]:
+        from core import usage
+        try:
+            spent = usage.mission_totals(mission["mission_id"])
+        except (OSError, ValueError, sqlite3.Error):
+            spent = None
+            text += "\n사용량 집계를 확인할 수 없습니다."
+        if spent and spent["calls"]:
             cap = int(mission.get("max_ai_calls") or 0)
             text += (f"\n사용량: AI 호출 {spent['calls']}회" + (f" (한도 {cap}회)" if cap else "")
                      + f", 약 {spent['tokens']:,} 토큰")
