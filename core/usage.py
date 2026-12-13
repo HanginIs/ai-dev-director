@@ -23,6 +23,29 @@ STALE_AFTER = timedelta(minutes=30)          # longer than any CLI timeout: a RU
 _CTX: contextvars.ContextVar = contextvars.ContextVar("director_usage_ctx", default=None)
 
 
+class LedgerBlocked(RuntimeError):
+    """No provider process was launched for this request."""
+
+
+def begin_mission(mission_id, cap):
+    return _CTX.set({"mission_id": mission_id, "max_ai_calls": int(cap or 0)})
+
+
+def end_mission(token):
+    _CTX.reset(token)
+
+
+def current_block(mission_id):
+    ctx = context()
+    return ctx.get("budget_block") if ctx.get("mission_id") == mission_id else None
+
+
+def block_call(reason):
+    if context().get("max_ai_calls"):
+        set_context(budget_block=reason)
+    raise LedgerBlocked(reason)
+
+
 def set_context(**fields) -> None:
     current = dict(_CTX.get() or {})
     current.update(fields)
@@ -103,7 +126,15 @@ def call_started(argv: List[str], prompt: Optional[str]) -> Optional[int]:
     if not provider or not (prompt or "").strip():
         return None
     ctx = context()
+    if ctx.get("budget_block"):
+        raise LedgerBlocked(ctx["budget_block"])
     with _conn() as conn:
+        if ctx.get("mission_id") and ctx.get("max_ai_calls"):
+            conn.execute("BEGIN IMMEDIATE")
+            count = conn.execute("SELECT COUNT(*) FROM ai_usage WHERE mission_id=?",
+                                 (ctx["mission_id"],)).fetchone()[0]
+            if count >= ctx["max_ai_calls"]:
+                block_call(f"AI call budget used: {count} calls (limit {ctx['max_ai_calls']}).")
         cur = conn.execute(
             "INSERT INTO ai_usage (started_at, status, provider, role, stage, run_id, mission_id, pid, prompt_chars) "
             "VALUES (?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?)",
@@ -289,11 +320,11 @@ def mission_totals(mission_id: str) -> Dict[str, int]:
     return {"calls": int(row[0]), "tokens": int(row[1])}
 
 
-def mission_calls(mission_id: str, limit: int = 400) -> List[Dict[str, Any]]:
+def mission_calls(mission_id: str, limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """Every finished AI call of one mission in time order (the console replays a mission from these)."""
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM ai_usage WHERE mission_id=? AND status!='RUNNING' ORDER BY started_at LIMIT ?",
-                            (mission_id, limit)).fetchall()
+        rows = conn.execute("SELECT * FROM ai_usage WHERE mission_id=? AND status!='RUNNING' ORDER BY started_at, id LIMIT ?",
+                            (mission_id, -1 if limit is None else limit)).fetchall()
     return [{"started_at": r["started_at"], "seconds": r["duration_sec"] or 0, "provider": r["provider"],
              "provider_name": PROVIDER_NAME.get(r["provider"], r["provider"]), "role": r["role"], "stage": r["stage"],
              "status": r["status"], "tokens": r["tokens_total"], "exact": bool(r["tokens_exact"]),

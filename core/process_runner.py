@@ -183,16 +183,17 @@ class ProcessTreeRunner:
         on_heartbeat: Optional[Callable[[int, float], None]] = None,
         stdin_data: Optional[str] = None
     ) -> ProcessResult:
-        """Every AI CLI call is written to the work ledger (core.usage) around the real execution; ledger problems
-        never affect the call itself."""
+        """Reserve the usage row before starting work. A failed reservation must never start a CLI."""
         check_stop()   # covers every retry and failover path after a stop killed the CLI that was running
         row_id = None
-        try:
-            from core import usage
-            if usage.provider_of(argv[0] if argv else "") and not cls._guarded(argv):
+        from core import usage
+        if usage.provider_of(argv[0] if argv else "") and not cls._guarded(argv):
+            try:
                 row_id = usage.call_started(argv, stdin_data)
-        except Exception:
-            row_id = None
+            except usage.LedgerBlocked:
+                raise
+            except Exception as exc:
+                usage.block_call(f"AI usage ledger unavailable ({type(exc).__name__}). 호출을 보류했습니다.")
         try:
             result = cls._run_process(argv, cwd=cwd, env=env, timeout=timeout, no_output_timeout=no_output_timeout,
                                       heartbeat_interval=heartbeat_interval, on_heartbeat=on_heartbeat,

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from core import autopilot
+from core.file_lock import advisory_file_lock
 from core.state_machine import State, TERMINAL_STATES
 from schemas.order import OrderSchema
 
@@ -39,7 +40,16 @@ class MissionStore:
     def _path(self, mission_id: str) -> Path:
         return self.base / f"{mission_id}.json"
 
+    def lock(self):
+        # Only JSON read/modify/write operations are serialized. Never hold this
+        # across a provider call, notification or project file operation.
+        return advisory_file_lock(self.base / ".missions.lock", blocking=True)
+
     def save(self, mission: Dict[str, Any], force: bool = False) -> None:
+        with self.lock():
+            self._save_locked(mission, force)
+
+    def _save_locked(self, mission: Dict[str, Any], force: bool = False) -> None:
         """A stop request written by the operator (status STOPPED on disk) survives every save from the mission
         thread, whatever status its in-memory copy holds (it used to survive only a RUNNING copy, so a mission that
         finished its step after the stop overwrote it with DONE). Only reopen() (force=True) may clear it."""
@@ -201,6 +211,10 @@ class MissionRunner:
         if base_worktree is None and autopilot.setting(config, "continue_from_last_deliverable", True):
             base_worktree = latest_deliverable(project_path, self.store)
         knobs = autopilot.profile_overrides(config, profile)
+        policy = auto_apply if auto_apply is not None else autopilot.setting(config, "auto_apply", "off")
+        if policy not in ("off", "on_pass", "on_done"):
+            self.notify("자동 반영 설정을 확인할 수 없어 수동 반영으로 시작합니다.")
+            policy = "off"
         mission = {
             "mission_id": "MSN-" + datetime.now().strftime("%y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8].upper(),
             "project_path": str(project_path), "goal": goal, "status": "RUNNING",
@@ -209,7 +223,7 @@ class MissionRunner:
             "max_consecutive_failures": int(knobs.get("max_consecutive_failures", autopilot.setting(config, "max_consecutive_failures", 3))),
             "profile": profile, "source": source, "request_id": request_id,            # None: the config budgets as they are
             # off | on_done | on_pass: whether the finished deliverable is applied to the project automatically
-            "auto_apply": auto_apply or autopilot.setting(config, "auto_apply", "on_pass"),
+            "auto_apply": policy,
             # every AI call of the mission counts, failed ones too; 0 = no limit
             "max_ai_calls": int(knobs.get("max_ai_calls", autopilot.setting(config, "max_ai_calls", 0)) or 0),
             "base_worktree": base_worktree, "continued_from": base_worktree,
@@ -228,17 +242,21 @@ class MissionRunner:
         mission["owner_pid"] = os.getpid()
         self.store.save(mission)
         from core import usage
-        usage.set_context(mission_id=mission_id)
+        token = usage.begin_mission(mission_id, mission.get("max_ai_calls"))
         from core.process_runner import set_stop_guard
         set_stop_guard(lambda: self._stop_reason(mission_id))
         try:
             while mission["status"] == "RUNNING":
-                mission = self._advance(mission)
+                try:
+                    mission = self._advance(mission)
+                except usage.LedgerBlocked as exc:
+                    mission = self._finish(mission, "INCOMPLETE", blocked=str(exc), allow_apply=False)
                 fresh = self.store.load(mission_id)
                 if fresh and fresh.get("status") == "STOPPED":      # the operator pressed 작업 정지 during this step
                     mission = fresh
                     break
         finally:
+            usage.end_mission(token)
             set_stop_guard(None)
             latest = self.store.load(mission_id) or mission
             # Only close the run after its worker has returned: releasing BUSY
@@ -308,6 +326,10 @@ class MissionRunner:
         if self._stop_reason(mission["mission_id"]):
             return self.store.load(mission["mission_id"])      # stopped: no planning, no next step
         result = step["result"]
+        from core import usage
+        error = usage.current_block(mission.get("mission_id"))
+        if error:
+            return self._finish(mission, "INCOMPLETE", blocked=error, allow_apply=False)
         limit = self._usage_limit_stop(result, orch, step.get("limit_provider"))
         if limit:
             step["limit_paused"], step["limit_provider"] = True, limit
@@ -352,10 +374,19 @@ class MissionRunner:
             result["treated_as"] = treated
             self.store.save(mission)
 
+        # Reading the stored decision spends no calls. A capped mission can
+        # finish from existing evidence, but requires explicit manual delivery.
+        inline = self._inline_plan(orch, mission, step)
         reason = self._budget_stop(mission)
         if reason:
+            if inline and str(inline.get("status")).upper() == "DONE" and reason.startswith("AI call budget used:"):
+                return self._finish(mission, "DONE", summary=(inline.get("summary") or "") +
+                                    " · 호출 한도에 도달해 수동 반영만 가능합니다.", allow_apply=False)
             return self._finish(mission, "INCOMPLETE", blocked=reason, allow_apply=False)
-        plan = self._inline_plan(orch, mission, step) or self._plan(orch, mission)
+        plan = inline or self._plan(orch, mission)
+        error = usage.current_block(mission.get("mission_id"))
+        if error:
+            return self._finish(mission, "INCOMPLETE", blocked=error, allow_apply=False)
         status = str(plan.get("status", "")).upper()
         if status == "DONE":
             return self._finish(mission, "DONE", summary=plan.get("summary") or plan.get("reason", ""))
@@ -464,10 +495,13 @@ class MissionRunner:
     # ------------------------------------------------------------------ HEAD planning
     @staticmethod
     def _budget_stop(mission: Dict[str, Any]) -> Optional[str]:
+        from core import usage
+        error = usage.current_block(mission.get("mission_id"))
+        if error:
+            return error
         cap = int(mission.get("max_ai_calls") or 0)
         if not cap:
             return None
-        from core import usage
         try:
             calls = usage.mission_totals(mission["mission_id"])["calls"]
         except (OSError, ValueError, sqlite3.Error):
@@ -622,6 +656,8 @@ class MissionRunner:
         mission["summary"] = summary or mission.get("summary", "")
         mission["blocked_reason"] = blocked
         self.store.save(mission)
+        if mission["status"] == "STOPPED":
+            return mission
         where = mission.get("base_worktree") or "(아직 통과한 단계 없음)"
         head_line = {"DONE": "미션 완료", "BLOCKED": "미션 보류 - 사용자 결정 필요",
                      "INCOMPLETE": "미션 중단 - 단계 예산 소진 또는 계획 불가", "FAILED": "미션 실패"}[status]
@@ -690,7 +726,12 @@ class MissionRunner:
         overwriting."""
         policy = mission.get("auto_apply") or "off"
         rid = deliverable_run_id(mission)
-        if policy == "off" or not rid or (policy == "on_done" and mission["status"] != "DONE"):
+        if not rid or policy not in ("on_done", "on_pass") or mission.get("status") not in END_STATES:
+            return None
+        if policy == "on_done" and mission["status"] != "DONE":
+            return None
+        current = self.store.load(mission["mission_id"])
+        if not current or current.get("status") != mission["status"] or current.get("auto_apply") != policy:
             return None
         try:
             from core.result_manager import ResultManager
@@ -762,14 +803,15 @@ def stop_request(mission_id: str, reason: str = "", by: str = "사용자", store
     """Mark a RUNNING mission STOPPED. The mission loop exits after the current step (or at once if the step's CLI
     is killed by the caller); resume-on-start never picks a STOPPED mission up; reopen() continues it later."""
     store = store or MissionStore()
-    m = store.load(mission_id)
-    if not m or m.get("status") != "RUNNING":
+    with store.lock():
+        m = store.load(mission_id)
+        if not m or m.get("status") != "RUNNING":
+            return m
+        m["status"] = "STOPPED"
+        m["stopped_at"] = _now()
+        m["blocked_reason"] = f"{by} 지시로 정지" + (f": {reason[:300]}" if reason else "") + " · 이어가려면 '재개'"
+        store._save_locked(m, force=True)
         return m
-    m["status"] = "STOPPED"
-    m["stopped_at"] = _now()
-    m["blocked_reason"] = f"{by} 지시로 정지" + (f": {reason[:300]}" if reason else "") + " · 이어가려면 '재개'"
-    store.save(m, force=True)
-    return m
 
 
 def missions_to_resume(store: Optional[MissionStore] = None) -> List[Dict[str, Any]]:

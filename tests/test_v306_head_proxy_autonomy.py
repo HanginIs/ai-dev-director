@@ -497,7 +497,7 @@ def test_mission_builds_milestones_on_each_other_until_done(tmp_path, monkeypatc
              {"status": "DONE", "summary": "double and quad work", "reason": "goal met", "order": None}]
     runner = MissionRunner(mission_factory(monkeypatch, plans, builds), MissionStore(tmp_path / "missions"),
                            notify=lambda text, run_id=None, role="SYSTEM": messages.append((role, text)))
-    m = runner.create(str(tmp_path / "proj"), "double then quad", OrderSchema(**ORDER), config={"autonomy": {"max_steps": 4}})
+    m = runner.create(str(tmp_path / "proj"), "double then quad", OrderSchema(**ORDER), config={"autonomy": {"max_steps": 4, "auto_apply": "on_pass"}})
     done = runner.run(m["mission_id"])
     assert done["status"] == "DONE" and len(done["steps"]) == 2
     assert [s["result"]["final_state"] for s in done["steps"]] == ["PASS", "PASS"]
@@ -505,7 +505,7 @@ def test_mission_builds_milestones_on_each_other_until_done(tmp_path, monkeypatc
     assert (step2 / "feature.py").exists() and (step2 / "feature2.py").exists()   # built on step 1
     assert done["base_worktree"] == str(step2) or Path(done["base_worktree"]) == step2
     assert any(role == "HEAD" and "미션 완료" in text for role, text in messages)
-    # v3.2: the finished deliverable is applied to the project (autonomy.auto_apply defaults to on_pass)
+    # v3.2: the finished deliverable is applied to the project (explicit on_pass)
     assert (tmp_path / "proj" / "feature.py").exists() and (tmp_path / "proj" / "feature2.py").exists()
     assert done["applied"]["status"] == "applied" and "적용했습니다" in messages[-1][1]
 

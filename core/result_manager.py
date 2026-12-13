@@ -663,20 +663,33 @@ class ResultManager:
             self._save(run_id, "apply_verification.json", verification)
             expected = int((post.get("test_counts") or {}).get("passed", 0) or 0)
             got = int((verification.get("test_counts") or {}).get("passed", 0) or 0)
+            check_status = verification.get("status") or ("PASS" if verification.get("passed") else "FAIL")
+            if check_status == "NOT_RUN" and applied_by != "HUMAN":
+                raise RuntimeError("Automatic delivery requires executed verification")
             if not verification.get("passed") or got < expected:
                 raise RuntimeError(f"passed={verification.get('passed')} tests={got} expected>={expected}: {verification.get('summary')}")
             for rel, written in applied.items():
                 _check_target(proj_root / rel, written)
         except Exception as exc:
             return rollback(f"APPLY_VERIFY_FAILED: {exc}", RESULT_VERIFY_FAILED)
-        self._set_state(run_id, RESULT_APPLIED, f"{len(manifest)} files applied and verified ({got} tests passed)", rid,
-                        {"files": [m["path"] for m in manifest], "verification": verification.get("test_counts"),
+        detail = f"{len(manifest)} files applied"
+        if check_status == "NOT_RUN":
+            detail += " · 검증 미실행 (NOT_RUN)"
+        elif verification.get("preexisting_failures"):
+            detail += " · 기존 실패 유지"
+        elif (verification.get("test") or {}).get("executed"):
+            detail += f" · 테스트 명령 성공 ({got} tests passed)"
+        else:
+            detail += " · 테스트 미실행 (빌드 또는 정적 검사만 실행)"
+        self._set_state(run_id, RESULT_APPLIED, detail, rid,
+                        {"files": [m["path"] for m in manifest], "verification_status": check_status,
+                          "verification": verification.get("test_counts"),
                          "apply_scope": pre.get("apply_scope")})
         self.sm.log_audit(run_id, applied_by, "RESULT_APPLY_COMPLETED", json.dumps(
             {"run_id": run_id, "project": str(proj_root), "files": [m["path"] for m in manifest], "hashes": {m["path"]: m["sha256"] for m in manifest},
              "source_commit": pre["base_commit"], "applied_by": applied_by, "timestamp": datetime.utcnow().isoformat(),
-             "verification": {"passed": verification.get("passed"), "test_counts": verification.get("test_counts")}, "request_id": rid}, ensure_ascii=False))
-        return {"status": "applied", "run_id": run_id, "files": [m["path"] for m in manifest], "verification": verification.get("test_counts"), "request_id": rid}
+             "verification": {"status": check_status, "passed": verification.get("passed") if check_status != "NOT_RUN" else None, "test_counts": verification.get("test_counts")}, "request_id": rid}, ensure_ascii=False))
+        return {"status": "applied", "run_id": run_id, "files": [m["path"] for m in manifest], "verification": verification.get("test_counts"), "verification_status": check_status, "request_id": rid}
 
     # ------------------------------------------------------------------ mission-aware delivery (v3.2)
     # A milestone worktree is checked out at a SNAPSHOT commit (the project's files, untracked ones included, or the

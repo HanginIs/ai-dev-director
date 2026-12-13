@@ -35,7 +35,7 @@ class LockBusy(Exception):
 
 
 @contextmanager
-def advisory_file_lock(path: Path):
+def advisory_file_lock(path: Path, *, blocking: bool = False):
     """Hold a kernel lock until the handle closes, including after process death."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
@@ -43,10 +43,10 @@ def advisory_file_lock(path: Path):
             if os.name == "nt":
                 import msvcrt
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             from errno import EACCES, EAGAIN
             if exc.errno not in (EACCES, EAGAIN):

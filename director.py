@@ -173,7 +173,7 @@ def _bridge_token() -> str:
 @click.option("--project", "-p", required=True, help="Target project root directory")
 @click.option("--goal", "-g", required=True, help="What you want built, in your own words")
 @click.option("--mission-id", help="Continue an existing mission instead of starting one")
-@click.option("--max-steps", type=int, help="Milestone budget for a new mission (default: autonomy.max_steps)")
+@click.option("--max-steps", type=click.IntRange(min=1), help="Milestone budget for a new mission (default: autonomy.max_steps)")
 @click.option("--replan", help="With --mission-id: send the blocked step back to HEAD planning, with this reason")
 @click.option("--profile", type=click.Choice(["quick", "standard", "deep"]), default=None, help="Budget profile for a new mission")
 @click.option("--no-apply", is_flag=True, help="Keep the result in the worktree instead of applying it to the project")
@@ -187,7 +187,10 @@ def mission(project: str, goal: str, mission_id: Optional[str], max_steps: Optio
 
     config = load_config()
     if max_steps:
-        config.setdefault("autonomy", {})["max_steps"] = max_steps
+        autonomy = config.setdefault("autonomy", {})
+        autonomy["max_steps"] = max_steps
+        if profile:
+            autonomy.setdefault("profiles", {}).setdefault(profile, {})["max_steps"] = max_steps
     try:
         project = str(prepare_project(project))
     except ValueError as exc:        # a folder that must not become a repository: say why, without a traceback

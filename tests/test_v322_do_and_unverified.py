@@ -301,3 +301,12 @@ def test_mission_command_no_apply_also_holds_for_a_continued_mission(mission_env
                                                "--no-apply"])
     assert result.exit_code == 0, result.output
     assert saved["auto_apply"] == "off" and mission_env["created"] == []
+
+
+@pytest.mark.parametrize("profile", ["quick", "standard", "deep"])
+def test_cli_step_limit_wins_over_profile(mission_env, profile, tmp_path):
+    result = CliRunner().invoke(director.cli, ["mission", "-p", str(tmp_path), "-g", "demo",
+                                              "--max-steps", "1", "--profile", profile])
+    assert result.exit_code == 0, result.output
+    from core.autopilot import profile_overrides
+    assert profile_overrides(mission_env["created"][0]["config"], profile)["max_steps"] == 1
