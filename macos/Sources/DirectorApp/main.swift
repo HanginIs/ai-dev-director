@@ -6,6 +6,8 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var window: NSWindow!
     var web: WKWebView!
     var status: NSTextField!
+    private let loadingCover = NSView()
+    private var openingNavigation: WKNavigation?
     var server: Process?
     var logHandle: FileHandle?
     var root: URL!
@@ -66,7 +68,7 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window = NSWindow(contentRect: NSRect(origin: .zero, size: DirectorApp.defaultWindowSize()), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "AI Dev Director"
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = DirectorApp.stageBackground       // no white flash before the dark console loads
+        window.backgroundColor = DirectorApp.stageBackground
         window.minSize = NSSize(width: 800, height: 560)
         window.setFrameAutosaveName(DirectorApp.frameAutosaveName)
         window.center(); window.delegate = self
@@ -93,11 +95,22 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         web.autoresizingMask = [.width, .height]; web.navigationDelegate = self; web.uiDelegate = self
         web.underPageBackgroundColor = DirectorApp.stageBackground
         window.contentView!.addSubview(web)
+        // WebKit can still draw an opaque white document above underPageBackgroundColor.
+        // Keep it rendering at full size behind a native cover from the very first window frame.
+        loadingCover.frame = window.contentView!.bounds
+        loadingCover.autoresizingMask = [.width, .height]
+        loadingCover.wantsLayer = true
+        loadingCover.layer?.backgroundColor = DirectorApp.stageBackground.cgColor
+        window.contentView!.addSubview(loadingCover)
         status = NSTextField(wrappingLabelWithString: "서버에 연결하고 있습니다…")
         status.font = .systemFont(ofSize: 16); status.alignment = .center
         status.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView!.addSubview(status)
-        NSLayoutConstraint.activate([status.centerXAnchor.constraint(equalTo: window.contentView!.centerXAnchor), status.centerYAnchor.constraint(equalTo: window.contentView!.centerYAnchor), status.widthAnchor.constraint(lessThanOrEqualToConstant: 650)])
+        loadingCover.addSubview(status)
+        NSLayoutConstraint.activate([
+            status.centerXAnchor.constraint(equalTo: loadingCover.centerXAnchor),
+            status.centerYAnchor.constraint(equalTo: loadingCover.centerYAnchor),
+            status.widthAnchor.constraint(lessThanOrEqualToConstant: 650)
+        ])
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
         reconnect()
     }
@@ -159,7 +172,10 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     @objc func reconnect() {
         guard !starting else { return }
-        starting = true; status.isHidden = false; status.stringValue = "서버에 연결하고 있습니다…"
+        starting = true
+        openingNavigation = nil
+        loadingCover.isHidden = false
+        status.stringValue = "서버에 연결하고 있습니다…"
         probe(remaining: 40, allowLaunch: true)
     }
     /// The console needs a session since v3.2.0: the token file (readable only by this user) unlocks it.
@@ -183,7 +199,9 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             DispatchQueue.main.async {
                 if valid {
                     self.starting = false
-                    self.web.load(URLRequest(url: self.consoleURL())); return
+                    self.openingNavigation = self.web.load(URLRequest(url: self.consoleURL()))
+                    if self.openingNavigation == nil { self.fail("콘솔을 불러오지 못했어요. ⌘R로 다시 연결해 주세요.") }
+                    return
                 }
                 if response != nil {
                     self.fail("설정된 포트에서 다른 응답이 왔습니다. 기존 서버와 companion.json의 포트를 확인해 주세요."); return
@@ -199,7 +217,12 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             }
         }.resume()
     }
-    func fail(_ message: String) { starting = false; status.isHidden = false; status.stringValue = message }
+    func fail(_ message: String) {
+        openingNavigation = nil
+        starting = false
+        status.stringValue = message
+        loadingCover.isHidden = false
+    }
     func launchServer() throws {
         let process = Process()
         process.executableURL = root.appendingPathComponent(".venv/bin/python")
@@ -223,8 +246,40 @@ final class DirectorApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         process.standardOutput = logHandle; process.standardError = logHandle; process.standardInput = FileHandle.nullDevice
         try process.run(); server = process
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { status.isHidden = true }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail("연결 오류: \(error.localizedDescription)\n보기 → 콘솔 다시 연결을 선택하세요.") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let navigation, navigation === openingNavigation else { return }
+        // didFinish can precede the first paint. Allow a full paint between two frames.
+        // A background window can throttle frame callbacks, so bound the wait.
+        webView.callAsyncJavaScript("""
+            await new Promise(resolve => {
+                const fallback = setTimeout(resolve, 750);
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    clearTimeout(fallback);
+                    resolve();
+                }));
+            });
+            return true;
+            """, arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, self.openingNavigation === navigation else { return }
+            if case .failure = result {
+                self.fail("콘솔 표시를 확인하지 못했어요. ⌘R로 다시 연결해 주세요.")
+                return
+            }
+            self.openingNavigation = nil
+            self.loadingCover.isHidden = true
+        }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard let navigation, navigation === openingNavigation else { return }
+        fail("연결 오류: \(error.localizedDescription)\n보기 → 콘솔 다시 연결을 선택하세요.")
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard let navigation, navigation === openingNavigation else { return }
+        fail("콘솔을 불러오지 못했어요. ⌘R로 다시 연결해 주세요.\n\(error.localizedDescription)")
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        fail("콘솔 표시가 중단됐어요. ⌘R로 다시 연결해 주세요.")
+    }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if local(navigationAction.request.url) { decisionHandler(.allow) }
         else {

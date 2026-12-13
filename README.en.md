@@ -12,7 +12,7 @@ This fork also integrates the MIT-licensed v3.2.2 mission call budget and polish
 
 [Upstream's license notice](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE) specifies PolyForm Noncommercial from v3.3.0 onward. This fork retains the MIT base through v3.2.2. The budget checks were developed independently without importing v3.3.x code.
 
-Current macOS app version: **1.6** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
+Current macOS app version: **1.6.1** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
 
 The CLIs use their existing sign-ins. This fork has no GitHub Release installer.
 

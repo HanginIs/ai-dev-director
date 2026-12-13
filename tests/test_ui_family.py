@@ -209,3 +209,18 @@ def test_menu_shortcuts_are_unique():
     app = (ROOT / 'macos' / 'Sources' / 'DirectorApp' / 'main.swift').read_text(encoding='utf-8')
     keys = re.findall(r'keyEquivalent: "([^"]+)"', app)
     assert len(keys) == len(set(keys)), keys
+
+
+def test_native_startup_cover_precedes_first_window_and_waits_for_webkit_paint():
+    app = (ROOT / 'macos' / 'Sources' / 'DirectorApp' / 'main.swift').read_text(encoding='utf-8')
+    assert app.index('addSubview(web)') < app.index('addSubview(loadingCover)') < app.index('window.makeKeyAndOrderFront')
+    assert 'loadingCover.layer?.backgroundColor = DirectorApp.stageBackground.cgColor' in app
+    assert 'loadingCover.autoresizingMask = [.width, .height]' in app
+    assert 'loadingCover.addSubview(status)' in app
+    reconnect = app.split('@objc func reconnect()', 1)[1].split('func bridgeToken()', 1)[0]
+    assert reconnect.index('loadingCover.isHidden = false') < reconnect.index('probe(')
+    finish = app.split('didFinish navigation:', 1)[1].split('didFailProvisionalNavigation', 1)[0]
+    assert finish.count('requestAnimationFrame(') == 2 and 'setTimeout(' in finish
+    assert finish.index('requestAnimationFrame(') < finish.index('self.openingNavigation === navigation')
+    assert finish.index('self.openingNavigation === navigation') < finish.index('loadingCover.isHidden = true')
+    assert app.count('loadingCover.isHidden = true') == 1

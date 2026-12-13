@@ -12,7 +12,7 @@ MIT로 공개된 원본 v3.2.2의 미션별 호출 예산과 추가 보완 횟�
 
 [원본 라이선스 고지](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE)에 따르면 v3.3.0부터 PolyForm Noncommercial이 적용됩니다. 이 포크는 v3.2.2까지의 MIT 기반을 유지하며 v3.3.x 코드를 포함하지 않습니다.
 
-현재 macOS 앱 버전: **1.6** · [소스](https://github.com/HanginIs/ai-dev-director/tree/main) · [빌드·실행](#설치와-실행)
+현재 macOS 앱 버전: **1.6.1** · [소스](https://github.com/HanginIs/ai-dev-director/tree/main) · [빌드·실행](#설치와-실행)
 
 각 CLI는 기존 로그인을 사용합니다. 이 포크의 GitHub Releases에는 설치 파일이 없습니다.
 
