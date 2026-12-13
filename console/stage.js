@@ -168,6 +168,8 @@ async function decideMission(id,action,extra){
     const out=await res.json().catch(()=>({}));
     const msg={applied:'원본에 적용했습니다 · '+(out.files||[]).length+'개 파일',blocked:'적용할 수 없습니다 · '+((out.blocks||[]).join('; ')||'').slice(0,160),discarded:'결과물을 폐기했습니다',resumed:'미션을 이어서 진행합니다 (단계 예산 '+out.max_steps+')',busy:'다른 작업이 진행 중입니다'}[out.status]||(out.status+' '+(out.error||out.reason||''));
     if(out.status==='blocked')fail('결과물을 원본에 적용하지 못했습니다.','충돌하거나 조건이 맞지 않는 파일이 있습니다.','반영 전 검토에서 충돌 파일과 보류 사유를 확인하세요.',(out.blocks||[]).join('; '),'warn');
+    else if(out.status==='rolled_back')fail('반영 후 검사에서 문제가 생겼습니다.','복구를 시도했습니다.','작업실에서 복구 내역을 확인해 주세요.',out.reason||'','warn');
+    else if(out.status==='applied'&&out.verification_status==='NOT_RUN')notice(msg+' · 반영 후 검증 미실행','warn');
     else if(['applied','discarded','resumed'].includes(out.status))notice(msg);
     else if(out.status==='busy')notice(msg,'warn');
     else fail('요청을 처리하지 못했습니다.','서버가 알 수 없는 응답을 보냈습니다.','작업실 탭에서 미션 상태를 확인해 주세요.',msg);
@@ -198,6 +200,14 @@ function showPlan(data){
   fact('진행 방식',profiles[data.profile]||'기본 설정');
   fact('미션 한도',data.steps+'단계 · '+(data.cap?data.cap+'회 호출':'호출 제한 없음'));
   fact('자동 반영',{off:'끔 · 직접 검토',on_pass:'통과한 결과',on_done:'완료된 미션'}[data.auto_apply],data.auto_apply!=='off');
+  const rules=data.rules||{};
+  if(Object.keys(rules).length)section('프로젝트 반영 조건');
+  if(rules.invalid)hint('delivery 설정 오류 · 반영이 차단됩니다.');
+  if(rules.manual_only)fact('반영 방식','직접 반영만 허용');
+  if(rules.require_tests)fact('테스트','작업본과 원본에서 통과 필수');
+  if(rules.max_files)fact('최대 파일 수',rules.max_files+'개');
+  if(rules.max_lines)fact('추가와 삭제 합계',rules.max_lines+'줄 이하');
+  if(rules.protected_paths?.length)fact('보호 경로',rules.protected_paths.join(', '));
   section('역할 및 검증');
   const names={openai:'Codex',claude:'Claude',antigravity:'Antigravity'};
   for(const key of ['head','builder','reviewer'])fact(key.toUpperCase(),names[data.roles[key]]||data.roles[key]);
@@ -226,9 +236,10 @@ function showReview(data){
   const files=data.files;
   const sum=k=>files.reduce((n,x)=>n+x[k],0);
   fact('반영 대상',files.length+'개 파일 · +'+sum('added')+' / −'+sum('removed')+'줄');
-  fact('작업본 검증',data.verification,data.verification!=='PASS');
+  fact('작업본 검증',({PASS:'통과',NOT_RUN:'미실행',FAIL:'실패',UNKNOWN:'확인 불가'})[data.verification]||data.verification,data.verification!=='PASS');
   const tests=data.tests||{};
-  fact('테스트',data.test_executed?'통과 '+(tests.passed||0)+' · 실패 '+(tests.failed||0):'실행 증거 없음',!data.test_executed);
+  const counts=tests.passed||tests.failed?'통과 '+(tests.passed||0)+' · 실패 '+(tests.failed||0):'실행됨 · 건수 미확인';
+  fact('테스트',data.test_executed?counts:'실행 증거 없음',!data.test_executed||tests.failed>0);
   for(const b of data.blocks)hint('반영 보류 · '+b);
   if(data.conflicts.length)fact('사용자 변경과 충돌',data.conflicts.join(', '),true);
   if(data.excluded.length)fact('삭제 대상에서 제외',data.excluded.join(', '),true);

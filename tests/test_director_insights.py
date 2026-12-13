@@ -87,3 +87,56 @@ def test_grant_is_explicit_once_and_manual(tmp_path, monkeypatch):
         runner.grant_calls(mid, tmp_path, 1)
     updated = runner.store.load(mid)
     assert updated["auto_apply"] == "off" and updated["call_grants"][0]["before"] == 2
+
+
+def test_delivery_limits_recheck_human_and_automatic_paths(tmp_path, cleanup_runs):
+    from core.result_manager import ResultManager
+    proj = project(tmp_path)
+    rid = "RUN-RULES"
+    cleanup_runs.append(rid)
+    wt = fake_run(proj, rid, snapshot(str(proj)))
+    (wt / "a.py").write_text("a = 2\n")
+    (wt / "new.py").write_text("x = 1\n")
+    reviewed(rid)
+    rules = dict(max_lines=2, max_files=1, manual_only=True, protected_paths=["A.py"], require_tests=True)
+    config = {"projects": {str(proj): {"delivery": rules}}}
+    rm = ResultManager(config=config)
+    info = insights.review(sample(proj, rid, wt), config)
+    assert len(info["blocks"]) == 4
+    assert len(rm.apply_tree(rid, applied_by="DIRECTOR_AUTO")["blocks"]) == 5
+    assert rm.apply_tree(rid, applied_by="HUMAN")["status"] == "blocked"
+    assert (proj / "a.py").read_text() == "a = 1\n" and not (proj / "new.py").exists()
+    rules.clear()
+    rules.update(max_lines=3, max_files=2, manual_only=True)
+    assert rm.tree_preconditions(rid, allow_not_run=True)["ok"]
+    assert not rm.tree_preconditions(rid)["ok"]
+    rules.update(max_lines="3")
+    assert not rm.tree_preconditions(rid, allow_not_run=True)["ok"]
+
+
+def test_required_tests_missing_after_copy_restore_original(tmp_path, cleanup_runs):
+    from core.result_manager import ResultManager
+    proj = project(tmp_path)
+    rid = "RUN-RESTORE"
+    cleanup_runs.append(rid)
+    wt = fake_run(proj, rid, snapshot(str(proj)))
+    (wt / "a.py").write_text("a = 2\n")
+    reviewed(rid)
+    (RUNS / rid / "verification.json").write_text(json.dumps({"test": {"executed": True, "passed": True}}))
+    cfg = {"projects": {str(proj): {"delivery": {"require_tests": True},
+                                   "verification": {"test_command": None}}}}
+    result = ResultManager(config=cfg).apply_tree(rid)
+    assert result["status"] == "rolled_back"
+    assert (proj / "a.py").read_text() == "a = 1\n"
+
+
+def test_rules_are_scoped_and_strict_for_unmeasurable_files(tmp_path):
+    from core.delivery_rules import rules_for, violations
+    from core.result_manager import ResultManager
+    src = tmp_path / "binary"
+    src.write_bytes(b"abc\0")
+    rules = {"max_lines": 5}
+    config = {"projects": {str(tmp_path): {"delivery": rules}}}
+    assert rules_for(config, tmp_path / "other") == {}
+    assert rules_for(config, tmp_path) == rules
+    assert violations(rules, tmp_path, [{"path": "x", "source": str(src)}], {}, True, ResultManager._line_delta)

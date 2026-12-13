@@ -8,11 +8,11 @@ This repository is a fork of [ai-dev-director by DAVZD](https://github.com/digil
 
 This fork also integrates the MIT-licensed v3.2.2 mission call budget and polish limit. A failed or unexecuted verification cannot turn a HEAD failure into a pass through the polish limit. Mission summaries include call counts and estimated tokens. On December 6, 2026, the macOS release build succeeded and the default test suite reported 893 passes, one skip and two optional integration tests deselected.
 
-**December 13, 2026 · Mission budget checks**. All started calls count, including failed and pending calls, independently of the console replay limit. With a cap configured, the runner checks before a new milestone, a quota retry or another planning decision. Exhaustion or an unreadable ledger preserves the work and prevents automatic application. These checks run at stage boundaries. They do not enforce a per-call cutoff inside a stage or query subscription balances.
+**December 13, 2026 · macOS 1.6** adds preflight, mission history and delivery review. Metered missions reserve each call before launching the provider. Failed and in-flight calls count. A failed reservation blocks the call. The initial conversation before mission creation is outside this limit. The console does not query account balances.
 
 [Upstream's license notice](https://github.com/digilogd-cmd/ai-dev-director/blob/v3.3.1/LICENSE) specifies PolyForm Noncommercial from v3.3.0 onward. This fork retains the MIT base through v3.2.2. The budget checks were developed independently without importing v3.3.x code.
 
-Current macOS app version: **1.3** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
+Current macOS app version: **1.6** · [Source](https://github.com/HanginIs/ai-dev-director/tree/main) · [Build and run](#install-and-run)
 
 The CLIs use their existing sign-ins. This fork has no GitHub Release installer.
 
@@ -195,7 +195,26 @@ solomon:
 | `standard` (default) | 6 | 3 | 3 |
 | `deep` | 12 | 3 | 3 |
 
-`autonomy.auto_apply` is one of `off`, `on_done` (only when the goal was judged met) and `on_pass` (whenever there is a result that passed; the default).
+The default `autonomy.auto_apply` is `off` for manual review. The `on_done` option requires a completed goal. The `on_pass` option attempts delivery when a passed milestone exists. Missing or unknown settings fall back to manual review. Unverified changes cannot be applied automatically.
+
+**사전 점검** shows the selected project, starting tree, profile, roles, verification tools and limits. The request omits prompt text. Default call limits are 12 for quick, 36 for standard and 72 for deep. Local overrides take precedence.
+
+**진행 내역** reports the last passed step, unsuccessful worktree names and per-provider failures, mean duration and token usage. Confirm quota recovery before resuming. For an `INCOMPLETE` mission exactly at its call cap, add `--extra-ai-calls 3` to the usual `director.py mission` resume command with the same project and mission ID. This records a three-call increase, disables automatic delivery and resumes the mission.
+
+**반영 전 검토** shows cumulative changes, conflicts and excluded deletions. Choosing to skip conflicts applies only the remaining eligible files. Binary files show zero lines. Add optional per-project limits alongside `verification` in the Director's `config.local.yaml`.
+
+```yaml
+projects:
+  "/path/to/my-app":
+    delivery:
+      manual_only: true
+      require_tests: true
+      protected_paths: ["originals/", "src/login.py", "*.wav"]
+      max_files: 15
+      max_lines: 1500
+```
+
+Paths are project-relative and case-insensitive. A wildcard can span directories. Limits cover the delivery manifest and sum added and removed lines. A line cap blocks unmeasurable changes. With `require_tests`, the test command must run successfully in the worktree and again after copying. A failed post-copy check triggers rollback.
 
 The console listens on `127.0.0.1` only. Requests that change state require a local-origin check and a token (`data/solomon-bridge.token`, readable only by you).
 

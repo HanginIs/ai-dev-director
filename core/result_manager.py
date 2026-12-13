@@ -381,6 +381,12 @@ class ResultManager:
         return {"status": "ok", "path": path}
 
     # ------------------------------------------------------------------ preconditions + manifest
+    def _delivery_blocks(self, run_id, project, manifest, human):
+        from core.delivery_rules import rules_for, violations
+        rules = rules_for(self.config, project)
+        evidence = self._load(run_id, "verification.json") if rules.get("require_tests") else None
+        return violations(rules, project, manifest, evidence, human, self._line_delta)
+
     def _evidence_block(self, run_id: str, allow_not_run: bool) -> Optional[str]:
         """Why the run's evidence does not allow applying it, or None. A run nothing was built or tested for
         (verification NOT_RUN) is only applied by a person who chooses to, never automatically."""
@@ -494,6 +500,8 @@ class ResultManager:
                 blocks.append("Cannot read main working tree status")
             elif status.strip():
                 blocks.append("Working tree is not clean (tracked changes present)")
+        if not blocks:
+            blocks += self._delivery_blocks(run_id, proj, manifest, allow_not_run)
         return {"ok": not blocks, "blocks": blocks, "manifest": manifest, "project_path": proj, "worktree_path": wt,
                 "base_commit": (_git(["rev-parse", "HEAD"], wt)[1].strip() if wt and Path(wt).exists() else None)}
 
@@ -550,11 +558,16 @@ class ResultManager:
             if cumulative is not None:
                 result["conflicts"] = pre["conflicts"]
             return result
-        if cumulative is None:
-            return self._apply_locked(run_id, pre, rid, applied_by, test_cmd)
         from core.bootstrap import configure_runtime
-        self.config = configure_runtime(self.config, pre["project_path"])
-        result = self._apply_locked(run_id, pre, rid, applied_by, None)
+        from core.delivery_rules import rules_for
+        from copy import copy
+        worker = copy(self)
+        if cumulative is not None or rules_for(self.config, pre["project_path"]).get("require_tests"):
+            worker.config = configure_runtime(self.config, pre["project_path"])
+            test_cmd = None
+        result = worker._apply_locked(run_id, pre, rid, applied_by, test_cmd)
+        if cumulative is None:
+            return result
         result["skipped_conflicts"] = pre["conflicts"]
         result["deleted_not_applied"] = pre["deleted"]
         return result
@@ -664,6 +677,9 @@ class ResultManager:
             expected = int((post.get("test_counts") or {}).get("passed", 0) or 0)
             got = int((verification.get("test_counts") or {}).get("passed", 0) or 0)
             check_status = verification.get("status") or ("PASS" if verification.get("passed") else "FAIL")
+            from core.delivery_rules import rules_for, tests_passed
+            if rules_for(self.config, proj_root).get("require_tests") and not tests_passed(verification):
+                raise RuntimeError("Required project tests did not run and pass")
             if check_status == "NOT_RUN" and applied_by != "HUMAN":
                 raise RuntimeError("Automatic delivery requires executed verification")
             if not verification.get("passed") or got < expected:
@@ -930,6 +946,8 @@ class ResultManager:
         blocks += tree.get("blocks", [])
         if tree["conflicts"] and on_conflict == "block":
             blocks.append("Conflicts: " + ", ".join(c["path"] for c in tree["conflicts"][:12]) + (" ..." if len(tree["conflicts"]) > 12 else ""))
+        if not blocks and tree["manifest"]:
+            blocks += self._delivery_blocks(run_id, proj, tree["manifest"], allow_not_run)
         if not blocks and not tree["manifest"]:
             blocks.append(NOTHING_TO_APPLY)
         return {"ok": not blocks, "blocks": blocks, "manifest": tree["manifest"], "conflicts": tree["conflicts"],
@@ -956,19 +974,27 @@ class ResultManager:
         return {"files": len(tree["manifest"]), "new_files": new_files, "added": added, "removed": removed}
 
     @staticmethod
-    def _line_delta(old: Path, new: Path) -> Tuple[int, int]:
+    def _line_delta(old: Path, new: Path, *, strict=False) -> Tuple[int, int]:
         """(lines added, lines removed) going from old to new. A binary or unreadable file counts as (0, 0): it is
         still counted as a file."""
         try:
             if not old.is_file():
                 data = new.read_bytes()
+                if strict and b"\0" in data:
+                    raise ValueError("binary")
                 return (0, 0) if b"\0" in data else (len(data.decode("utf-8", errors="replace").splitlines()), 0)
             r = subprocess.run(["git", "-c", "core.quotepath=false", "diff", "--no-index", "--numstat", "--",
                                 str(old), str(new)], capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=30)
             fields = (r.stdout.splitlines() or [""])[0].split("\t")
-            return (int(fields[0]), int(fields[1])) if len(fields) >= 2 and fields[0].isdigit() and fields[1].isdigit() else (0, 0)
-        except (OSError, ValueError, subprocess.SubprocessError):
+            if r.returncode == 0:
+                return 0, 0
+            if r.returncode == 1 and len(fields) >= 2 and fields[0].isdigit() and fields[1].isdigit():
+                return int(fields[0]), int(fields[1])
+            raise ValueError("missing numstat")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            if strict:
+                raise ValueError("cannot count changed lines") from exc
             return 0, 0
 
     def apply_tree(self, run_id: str, request_id: str = "", applied_by: str = "HUMAN", on_conflict: str = "block", *, cumulative: bool = True) -> Dict[str, Any]:

@@ -48,6 +48,11 @@ def preflight(project, tag, config):
                 auto_apply=policy if policy in ("on_done", "on_pass") else "off")
     if not project or not Path(project).is_dir():
         return info
+    from core.delivery_rules import rules_for
+    rules = rules_for(config, project)
+    info["rules"] = rules
+    if rules.get("manual_only") or rules.get("invalid"):
+        info["auto_apply"] = "off"
     previous = latest_deliverable(project) if autopilot.setting(config, "continue_from_last_deliverable", True) else None
     v = configure_runtime(config, project).get("verification") or {}
     commands = {"테스트": resolve_test_command(v.get("test_command"), previous or project),

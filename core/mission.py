@@ -212,6 +212,10 @@ class MissionRunner:
             base_worktree = latest_deliverable(project_path, self.store)
         knobs = autopilot.profile_overrides(config, profile)
         policy = auto_apply if auto_apply is not None else autopilot.setting(config, "auto_apply", "off")
+        from core.delivery_rules import rules_for
+        rules = rules_for(config or {}, project_path)
+        if rules.get("manual_only") or rules.get("invalid"):
+            policy = "off"
         if policy not in ("off", "on_pass", "on_done"):
             self.notify("자동 반영 설정을 확인할 수 없어 수동 반영으로 시작합니다.")
             policy = "off"
