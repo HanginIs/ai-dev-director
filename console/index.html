@@ -91,6 +91,7 @@
   <div id="chat-log" hidden></div>
   <form id="chat-form">
     <textarea id="chat-text" rows="1" maxlength="8000" placeholder="HEAD에게 지시하기 — 예: 캡션 글자 수 검사기를 만들어줘" aria-label="HEAD에게 지시하기"></textarea>
+    <button type="button" id="preflight" aria-haspopup="dialog">사전 점검</button>
     <button type="submit" id="chat-send">보내기</button>
   </form>
 </footer>
@@ -109,6 +110,11 @@
     <button type="button" id="btn-about" class="status-btn">정보</button>
   </span>
 </footer>
+<dialog id="insights" class="family-dialog" aria-labelledby="insights-title">
+  <header><span class="kicker">AI DEV DIRECTOR</span><h2 id="insights-title">사전 점검</h2></header>
+  <div id="insights-content" aria-live="polite"></div>
+  <div class="insights-actions"><button type="button" id="insights-close" data-close autofocus>닫기</button></div>
+</dialog>
 <div id="toast" class="hi-toast" role="status" aria-live="polite"></div>
 
 <dialog id="clear-dialog" class="family-dialog" aria-labelledby="clear-title">

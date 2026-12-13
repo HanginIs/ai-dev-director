@@ -143,7 +143,7 @@ function tickTimer(){
 }
 function paintMission(m){
   const ms=m.mission,badge=$('mission-badge'),steps=$('mission-steps');
-  if(!ms){badge.textContent='—';badge.className='badge';$('mission-goal').textContent='아직 미션 기록이 없습니다. 지시를 보내면 여기에 단계별 진행이 표시됩니다.';steps.replaceChildren();$('mission-meta').textContent='';return;}
+  if(!ms){paintDelivery(m);badge.textContent='—';badge.className='badge';$('mission-goal').textContent='아직 미션 기록이 없습니다. 지시를 보내면 여기에 단계별 진행이 표시됩니다.';steps.replaceChildren();$('mission-meta').textContent='';return;}
   const running=ms.status==='RUNNING',b=running?(ms.live?['진행 중','run']:['중단됨 · 재개 대기','warn']):(MISSION_BADGE[ms.status]||[ms.status,'']);
   badge.textContent=b[0];badge.className='badge '+b[1];$('mission-goal').textContent=ms.goal;
   while(steps.children.length>ms.max)steps.lastChild.remove();
@@ -167,7 +167,7 @@ async function decideMission(id,action,extra){
     const res=await fetch('/ops/mission/decide',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body});
     const out=await res.json().catch(()=>({}));
     const msg={applied:'원본에 적용했습니다 · '+(out.files||[]).length+'개 파일',blocked:'적용할 수 없습니다 · '+((out.blocks||[]).join('; ')||'').slice(0,160),discarded:'결과물을 폐기했습니다',resumed:'미션을 이어서 진행합니다 (단계 예산 '+out.max_steps+')',busy:'다른 작업이 진행 중입니다'}[out.status]||(out.status+' '+(out.error||out.reason||''));
-    if(out.status==='blocked')fail('결과물을 원본에 적용하지 못했습니다.','충돌하거나 조건이 맞지 않는 파일이 있습니다.','"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.',(out.blocks||[]).join('; '),'warn');
+    if(out.status==='blocked')fail('결과물을 원본에 적용하지 못했습니다.','충돌하거나 조건이 맞지 않는 파일이 있습니다.','반영 전 검토에서 충돌 파일과 보류 사유를 확인하세요.',(out.blocks||[]).join('; '),'warn');
     else if(['applied','discarded','resumed'].includes(out.status))notice(msg);
     else if(out.status==='busy')notice(msg,'warn');
     else fail('요청을 처리하지 못했습니다.','서버가 알 수 없는 응답을 보냈습니다.','작업실 탭에서 미션 상태를 확인해 주세요.',msg);
@@ -175,6 +175,75 @@ async function decideMission(id,action,extra){
   catch(e){fail('요청을 보내지 못했습니다.','로컬 서버에 연결하지 못했습니다.','잠시 뒤 다시 누르거나 보기 → 콘솔 다시 연결(⌘R)을 선택해 주세요.',e.message);}
   finally{deliveryBusy=false;pollActivity();}
 }
+// Explicit inspection never submits a prompt. Only the recognized profile tag is sent.
+let inspectionId=0;
+function fact(label,value,warn=false){
+  const row=el('div',null,'insight-row');
+  row.append(el('span',label),el('strong',value,warn?'attention-value':''));
+  $('insights-content').append(row);
+}
+function hint(text){$('insights-content').append(el('p',text,'insight-hint'));}
+function section(title){$('insights-content').append(el('h3',title));}
+function actionButton(text,fn){
+  const b=el('button',text,'insight-action');b.type='button';
+  b.onclick=()=>{$('insights').close();fn();};
+  $('insights-close').after(b);
+}
+function showPlan(data){
+  if(!data.project){hint('작업실에서 프로젝트 폴더를 먼저 선택해 주세요.');return;}
+  section(data.project);
+  fact('시작 기준',data.base||'현재 프로젝트');
+  fact('기존 변경',data.changes==null?'확인 불가':data.changes+'개 항목',data.changes!==0);
+  const profiles={quick:'빠르게',standard:'표준',deep:'깊게'};
+  fact('진행 방식',profiles[data.profile]||'기본 설정');
+  fact('미션 한도',data.steps+'단계 · '+(data.cap?data.cap+'회 호출':'호출 제한 없음'));
+  fact('자동 반영',{off:'끔 · 직접 검토',on_pass:'통과한 결과',on_done:'완료된 미션'}[data.auto_apply],data.auto_apply!=='off');
+  section('역할 및 검증');
+  const names={openai:'Codex',claude:'Claude',antigravity:'Antigravity'};
+  for(const key of ['head','builder','reviewer'])fact(key.toUpperCase(),names[data.roles[key]]||data.roles[key]);
+  for(const [label,tool] of Object.entries(data.checks))fact(label,tool);
+  if(!data.checks['테스트'])fact('테스트','예정된 명령 없음',true);
+  hint('현재 프로젝트와 입력한 모드 기준입니다. 검증 명령은 작업본 구성에 따라 달라질 수 있어요. 이 화면에서는 AI를 호출하지 않습니다.');
+}
+function showReview(data){
+  section(data.project+' · '+data.id);
+  if(!data.run_id||data.status==='RUNNING'){hint('현재 반영할 수 있는 결과물이 없습니다.');return;}
+  const files=data.files;
+  const sum=k=>files.reduce((n,x)=>n+x[k],0);
+  fact('반영 대상',files.length+'개 파일 · +'+sum('added')+' / −'+sum('removed')+'줄');
+  fact('작업본 검증',data.verification,data.verification!=='PASS');
+  const tests=data.tests||{};
+  fact('테스트',data.test_executed?'통과 '+(tests.passed||0)+' · 실패 '+(tests.failed||0):'실행 증거 없음',!data.test_executed);
+  for(const b of data.blocks)hint('반영 보류 · '+b);
+  if(data.conflicts.length)fact('사용자 변경과 충돌',data.conflicts.join(', '),true);
+  if(data.excluded.length)fact('삭제 대상에서 제외',data.excluded.join(', '),true);
+  if(!files.length||data.blocks.length)return;
+  section('누적 변경 파일');
+  for(const f of files)fact((f.kind==='A'?'추가 · ':'수정 · ')+f.path,'+'+f.added+' / −'+f.removed);
+  hint('충돌 파일과 삭제 항목은 반영하지 않습니다. 적용 직전에 변경 상태를 다시 검사합니다.');
+  const skip=data.conflicts.length>0;
+  const text=skip?'충돌 제외 후 반영':'원본에 반영';
+  actionButton((data.verification==='NOT_RUN'?'미검증 · ':'')+text,
+    ()=>decideMission(data.id,'apply',{on_conflict:skip?'skip':'block'}));
+}
+async function inspectMission(id){
+  const ticket=++inspectionId,dialog=$('insights'),box=$('insights-content');
+  $('insights-title').textContent=id?'반영 전 검토':'실행 전 점검';
+  box.replaceChildren(el('p','확인하고 있어요…'));
+  dialog.querySelectorAll('.insight-action').forEach(b=>b.remove());
+  if(!dialog.open)dialog.showModal();
+  const tag=($('chat-text').value.trim().match(/^\[(빠르게|표준|깊게|quick|deep)\]/i)||[''])[0];
+  try{
+    const data=await getJSON('/ops/insights?'+new URLSearchParams(id?{mission_id:id}:{tag}));
+    if(ticket!==inspectionId||!dialog.open)return;
+    box.replaceChildren();box.scrollTop=0;
+    if(id)showReview(data);else showPlan(data);
+  }catch(e){
+    if(ticket!==inspectionId)return;
+    box.textContent='점검 정보를 읽지 못했습니다. 콘솔 연결과 프로젝트 선택을 확인한 후 다시 시도해 주세요.';
+  }
+}
+
 function paintDelivery(m){
   let box=$('mission-delivery');
   if(!box){box=el('div','','delivery');box.id='mission-delivery';$('mission-card').append(box);}
@@ -186,11 +255,11 @@ function paintDelivery(m){
   if(state==='blocked'&&ms.applied&&ms.applied.blocks)box.append(el('small',ms.applied.blocks.join('; ').slice(0,220),'ai-sub'));
   if(state!=='applied'&&state!=='discarded'){
     const row=el('div','','delivery-actions');
-    const apply=el('button','원본에 적용');apply.type='button';apply.onclick=()=>decideMission(ms.id,'apply',{on_conflict:state==='blocked'?'skip':'block'});
+    const apply=el('button','반영 전 검토');apply.type='button';apply.onclick=()=>inspectMission(ms.id);
     const more=el('button','이어서 진행');more.type='button';more.onclick=()=>decideMission(ms.id,'extend');
     const drop=el('button','폐기');drop.type='button';drop.className='ghost';drop.onclick=()=>{if(confirm('이 미션의 작업본을 폐기할까요? 기록은 남습니다.'))decideMission(ms.id,'discard');};
     row.append(apply,more,drop);box.append(row);
-    if(state==='blocked')box.append(el('small','"원본에 적용"을 다시 누르면 충돌 파일만 건너뛰고 나머지를 적용합니다.','ai-sub'));
+    if(state==='blocked')box.append(el('small','반영 전 검토에서 충돌 파일과 보류 사유를 확인하세요.','ai-sub'));
   }
 }
 function paintWork(m){
@@ -387,10 +456,12 @@ function start(){
   $('btn-replay').onclick=startReplay;$('replay-stop').onclick=stopReplay;
   for(const b of $('win-tabs').children)b.onclick=()=>{win=b.dataset.win;winAuto=false;repaint();};
   $('chat-peek').onclick=()=>{const log=$('chat-log');log.hidden=!log.hidden;$('chat-peek').setAttribute('aria-expanded',String(!log.hidden));if(!log.hidden)log.scrollTop=log.scrollHeight;};
+  $('preflight').onclick=()=>inspectMission();
   $('chat-form').addEventListener('submit',e=>{e.preventDefault();send($('chat-text').value);});
   $('chat-text').addEventListener('input',grow);
   $('chat-text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send($('chat-text').value);}});
   document.addEventListener('keydown',e=>{
+    if($('insights').open)return;
     if(e.key==='Escape'){$('chat-log').hidden=true;$('role-menu').hidden=true;if(replay)stopReplay();return;}
     if(e.target.closest('textarea,input,[contenteditable]')||e.ctrlKey||e.metaKey||e.altKey||document.body.dataset.view!=='stage')return;
     if(e.key==='r'||e.key==='R'||e.key==='ㄱ')startReplay();});

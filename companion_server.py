@@ -179,6 +179,28 @@ class CompanionHandler(d.DashboardHandler):
             self.end_headers(); return
         if path in ('/', '/classic') and not self.authorized():
             return self._send_lock()
+        if path == '/ops/insights':
+            if not self.authorized():
+                return self._send_json({'error': 'local login required'}, 403)
+            from core import mission_insights
+            from core.mission import MissionStore
+            query = parse_qs(urlsplit(self.path).query)
+            mid = query.get('mission_id', [''])[0]
+            try:
+                if mid:
+                    if not re.fullmatch(r'MSN-[A-Za-z0-9_-]{1,90}', mid):
+                        return self._send_json({'error': 'invalid mission'}, 400)
+                    mission = MissionStore().load(mid)
+                    if not mission:
+                        return self._send_json({'error': 'unknown mission'}, 404)
+                    data = mission_insights.review(mission, d.load_config())
+                else:
+                    session = d.ChatManager().get_session(d.active_session_id()) or {}
+                    data = mission_insights.preflight(session.get('project_path'), query.get('tag', [''])[0][:16], d.load_config())
+                return self._send_json(data)
+            except Exception:
+                logging.exception("Console inspection failed")
+                return self._send_json({'error': 'inspection unavailable'}, 500)
         if path == '/ops/roles':
             from core.role_settings import current, three_ai
             return self._send_json({'roles': current(d.load_config()), 'antigravity': three_ai(),

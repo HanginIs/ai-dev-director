@@ -313,3 +313,20 @@ body.offline #stage,body.offline #stage canvas{animation-play-state:paused}
 #fork-credit{display:block;color:var(--faint);font-size:11px;line-height:1.5}
 .about-actions{justify-content:space-between;align-items:center}
 .about-source{color:var(--faint);font-size:11px}
+
+/* Project inspection and review */
+#preflight,.insights-actions button{height:38px;background:var(--hi-surface-subtle);color:var(--text);border:1px solid var(--line2);border-radius:var(--hi-radius-md);font:inherit;padding:0 14px;cursor:pointer}
+#preflight{height:48px;white-space:nowrap}
+#chat-text{min-width:0}
+#insights{width:min(610px,calc(100vw - 32px));max-height:90vh}
+#insights[open]{display:flex;flex-direction:column}
+#insights-content{overflow:auto;min-height:0;overflow-wrap:anywhere;padding-right:5px}
+#insights h3{font-size:14px;margin:16px 0 6px;color:var(--text)}
+.insight-row{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.insight-row span{color:var(--muted);min-width:84px}
+.insight-row strong{font-weight:550;text-align:right;font-variant-numeric:tabular-nums}
+.insight-row .attention-value{color:var(--warn)}
+#insights .insight-hint{font-size:12px;margin:12px 0;color:var(--soft)}
+.insights-actions{display:flex;gap:10px;justify-content:flex-end;padding-top:15px}
+.insights-actions .insight-action{color:var(--ok);border-color:var(--ok)}
+.insights-actions button:hover,#preflight:hover{background:var(--hi-surface)}

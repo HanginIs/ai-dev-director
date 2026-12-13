@@ -55,7 +55,7 @@ def test_stage_page_needs_no_inline_code_or_external_host():
 def test_stage_only_calls_known_read_endpoints_and_the_chat_post():
     js = (CONSOLE / "stage.js").read_text(encoding="utf-8")
     called = set(re.findall(r"(?:getJSON|fetch)\('(/[a-z/_]+)", js))
-    assert called == {"/ops/activity", "/status", "/ops/replay", "/chat/messages", "/chat", "/ops/roles", "/ops/mission/decide"}
+    assert called == {"/ops/activity", "/status", "/ops/replay", "/chat/messages", "/chat", "/ops/roles", "/ops/mission/decide", "/ops/insights"}
     assert js.count("method:'POST'") == 3                             # writes: chat to HEAD, a role change, a delivery decision
     assert "'X-Solomon-Bridge':roleToken" in js                        # the role change carries the local token
 
